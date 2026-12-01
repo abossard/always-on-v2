@@ -42,11 +42,17 @@ public class RegistryMetricsTests
         await Assert.That(measurements["helloagents.groups.active"]).IsEqualTo(3);
         await Assert.That(measurements["helloagents.agents.active"]).IsEqualTo(1);
         await Assert.That(measurements.GetValueOrDefault("helloagents.groups.created.total")).IsEqualTo(0);
+        await Assert.That(measurements.GetValueOrDefault("helloagents.groups.deleted.total")).IsEqualTo(0);
         await Assert.That(measurements.GetValueOrDefault("helloagents.agents.created.total")).IsEqualTo(0);
+        await Assert.That(measurements.GetValueOrDefault("helloagents.agents.deleted.total")).IsEqualTo(0);
 
         await groups.RegisterAsync("4", "four");
-        await groups.UnregisterAsync("1");
         await agents.RegisterAsync("2", "two");
+        listener.RecordObservableInstruments();
+        await Assert.That(measurements["helloagents.groups.active"]).IsEqualTo(4);
+        await Assert.That(measurements["helloagents.agents.active"]).IsEqualTo(2);
+
+        await groups.UnregisterAsync("1");
         await agents.UnregisterAsync("1");
         listener.RecordObservableInstruments();
         await Assert.That(measurements["helloagents.groups.active"]).IsEqualTo(3);
@@ -62,13 +68,17 @@ public class RegistryMetricsTests
         await Assert.That(measurements["helloagents.groups.active"]).IsEqualTo(0);
         await Assert.That(measurements["helloagents.agents.active"]).IsEqualTo(0);
 
-        await new GroupRegistryGrain(groupState).OnActivateAsync(CancellationToken.None);
-        await new AgentRegistryGrain(agentState).OnActivateAsync(CancellationToken.None);
+        groups = new GroupRegistryGrain(groupState);
+        agents = new AgentRegistryGrain(agentState);
+        await groups.OnActivateAsync(CancellationToken.None);
+        await agents.OnActivateAsync(CancellationToken.None);
         listener.RecordObservableInstruments();
         await Assert.That(measurements["helloagents.groups.active"]).IsEqualTo(3);
         await Assert.That(measurements["helloagents.agents.active"]).IsEqualTo(1);
         await Assert.That(measurements["helloagents.groups.created.total"]).IsEqualTo(1);
         await Assert.That(measurements["helloagents.agents.created.total"]).IsEqualTo(1);
+        await groups.OnDeactivateAsync(default, CancellationToken.None);
+        await agents.OnDeactivateAsync(default, CancellationToken.None);
     }
 
     private sealed class RegistryState : IPersistentState<RegistryGrainState>
