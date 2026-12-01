@@ -22,6 +22,8 @@ Stream topology:
 - `group:{groupId}` — carries messages, join/leave events. Published by API endpoints and agent grains.
 - `agent:{agentId}` — carries LLM results from intent grains back to the owning agent.
 
+On SSE reconnect, the browser merges the group snapshot by message ID and refreshes the current workflow execution. A full connection queue closes the stream to trigger the same recovery. The group retains only its latest 200 persisted messages; thinking and partial streaming events are ephemeral and are not replayed.
+
 See [STREAM-ARCHITECTURE-PLAN.md](STREAM-ARCHITECTURE-PLAN.md) for the full design document.
 
 ## Solution Layout
