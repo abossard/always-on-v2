@@ -21,36 +21,45 @@ public sealed class EventHubEventArchive : IEventArchive, IAsyncDisposable
     {
         if (payloadsJson.Count == 0) return;
 
-        using var batch = await _producer.CreateBatchAsync();
+        EventDataBatch? batch = await _producer.CreateBatchAsync();
         var now = DateTimeOffset.UtcNow;
 
-        foreach (var payloadJson in payloadsJson)
+        try
         {
-            var envelope = JsonSerializer.Serialize(new
+            foreach (var payloadJson in payloadsJson)
             {
-                timestamp = now,
-                tenantId,
-                component = componentName,
-                payload = payloadJson
-            });
+                var envelope = JsonSerializer.Serialize(new
+                {
+                    timestamp = now,
+                    tenantId,
+                    component = componentName,
+                    payload = payloadJson
+                });
 
-            var eventData = new EventData(Encoding.UTF8.GetBytes(envelope));
-            eventData.Properties["tenantId"] = tenantId;
-            eventData.Properties["component"] = componentName;
+                var eventData = new EventData(Encoding.UTF8.GetBytes(envelope));
+                eventData.Properties["tenantId"] = tenantId;
+                eventData.Properties["component"] = componentName;
 
-            if (!batch.TryAdd(eventData))
-            {
-                // Current batch is full — send it and start a new one
-                await _producer.SendAsync(batch);
-                using var newBatch = await _producer.CreateBatchAsync();
-                if (!newBatch.TryAdd(eventData))
-                    throw new InvalidOperationException("Event too large for Event Hub batch.");
-                await _producer.SendAsync(newBatch);
-                return;
+                if (!batch.TryAdd(eventData))
+                {
+                    if (batch.Count == 0)
+                        throw new InvalidOperationException("Event too large for Event Hub batch.");
+
+                    await _producer.SendAsync(batch);
+                    batch.Dispose();
+                    batch = null;
+                    batch = await _producer.CreateBatchAsync();
+                    if (!batch.TryAdd(eventData))
+                        throw new InvalidOperationException("Event too large for Event Hub batch.");
+                }
             }
-        }
 
-        await _producer.SendAsync(batch);
+            await _producer.SendAsync(batch);
+        }
+        finally
+        {
+            batch?.Dispose();
+        }
     }
 
     public async ValueTask DisposeAsync()
