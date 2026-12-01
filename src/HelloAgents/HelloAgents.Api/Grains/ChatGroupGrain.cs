@@ -244,7 +244,15 @@ public sealed class ChatGroupGrain(
             });
             if (state.State.ExecutionHistory.Count > 50)
                 state.State.ExecutionHistory.RemoveRange(0, state.State.ExecutionHistory.Count - 50);
-            await state.WriteStateAsync();
+            try
+            {
+                await state.WriteStateAsync();
+            }
+            catch
+            {
+                await state.ReadStateAsync();
+                throw;
+            }
         }
 
         // Drain pending event queue under serial concurrency
@@ -252,7 +260,15 @@ public sealed class ChatGroupGrain(
         {
             var next = state.State.PendingEventQueue[0];
             state.State.PendingEventQueue.RemoveAt(0);
-            await state.WriteStateAsync();
+            try
+            {
+                await state.WriteStateAsync();
+            }
+            catch
+            {
+                await state.ReadStateAsync();
+                throw;
+            }
             // Fire-and-forget: start the queued execution
             _ = RaiseEventAsync(next);
         }

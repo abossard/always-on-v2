@@ -59,6 +59,12 @@ public sealed class HitlExecutorGrain(
         if (state.State.Status == "done")
         {
             // Already done — retry callback delivery
+            if (state.State.CallbackStartedAt is { } startedAt
+                && !TerminalCallbackRetry.CanAttempt(startedAt, state.State.CallbackAttempts, DateTimeOffset.UtcNow))
+            {
+                state.State.CallbackStartedAt = DateTimeOffset.UtcNow;
+                state.State.CallbackAttempts = 0;
+            }
             await DeliverCallbackAsync();
             return;
         }
@@ -74,6 +80,8 @@ public sealed class HitlExecutorGrain(
 
     private async Task DeliverCallbackAsync()
     {
+        _retryTimer?.Dispose();
+        _retryTimer = null;
         var request = state.State.Request!;
         state.State.CallbackStartedAt ??= DateTimeOffset.UtcNow;
         if (!TerminalCallbackRetry.CanAttempt(state.State.CallbackStartedAt.Value, state.State.CallbackAttempts, DateTimeOffset.UtcNow))
@@ -90,8 +98,6 @@ public sealed class HitlExecutorGrain(
             var wf = GrainFactory.GetGrain<IWorkflowExecutionGrain>(request.ExecutionId);
             await wf.OnNodeCompletedAsync(request.NodeId, state.State.Response, failed: false);
             await state.ClearStateAsync();
-            _retryTimer?.Dispose();
-            _retryTimer = null;
             DeactivateOnIdle();
         }
 #pragma warning disable CA1031

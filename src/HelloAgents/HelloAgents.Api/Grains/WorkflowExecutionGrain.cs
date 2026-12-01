@@ -86,7 +86,7 @@ public sealed class WorkflowExecutionGrain(
         {
             // Failure short-circuits the workflow
             MarkCompleted();
-            await state.WriteStateAsync();
+            await WriteNodeTransitionAsync();
             ScheduleGroupNotification(TimeSpan.Zero);
             await PublishProgress($"{statusEmoji} Node '{nodeId}' {nodeState.Status}: {preview}");
             await PublishProgress($"Workflow halted due to failed node '{nodeId}'");
@@ -136,7 +136,7 @@ public sealed class WorkflowExecutionGrain(
         if (!anyOutstanding && !state.State.Completed)
             MarkCompleted();
 
-        await state.WriteStateAsync();
+        await WriteNodeTransitionAsync();
         if (state.State.GroupNotificationPending)
             ScheduleGroupNotification(TimeSpan.Zero);
 
@@ -158,6 +158,19 @@ public sealed class WorkflowExecutionGrain(
         state.State.CallbackAttempts = 0;
     }
 
+    private async Task WriteNodeTransitionAsync()
+    {
+        try
+        {
+            await state.WriteStateAsync();
+        }
+        catch
+        {
+            await state.ReadStateAsync();
+            throw;
+        }
+    }
+
     private void ScheduleGroupNotification(TimeSpan delay)
     {
         _callbackTimer?.Dispose();
@@ -167,6 +180,8 @@ public sealed class WorkflowExecutionGrain(
 
     private async Task NotifyGroupAsync()
     {
+        _callbackTimer?.Dispose();
+        _callbackTimer = null;
         if (!state.State.GroupNotificationPending)
             return;
 

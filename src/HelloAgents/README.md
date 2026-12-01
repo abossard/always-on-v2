@@ -91,6 +91,8 @@ dotnet run --project HelloAgents.Tests
 
 The fixture starts the Aspire stack with real Cosmos and Azure Storage emulators. The existing abstract suites are bound through `TestMatrix.cs`, including metrics.
 
+Terminal HITL and workflow-to-group callbacks persist their pending state and retry every five seconds, up to 720 attempts or 24 hours after completion. After exhaustion the pending state is retained and an error is logged; resubmitting a HITL response starts a new retry budget for the original response. Grain timers do not survive a silo restart: pending callbacks resume when the corresponding grain is activated again, provided the retry budget has not expired.
+
 ### Playwright E2E (via Aspire CLI)
 
 ```bash
