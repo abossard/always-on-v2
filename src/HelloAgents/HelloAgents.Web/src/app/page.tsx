@@ -29,6 +29,7 @@ export default function HomePage() {
   const [hasWorkflow, setHasWorkflow] = useState(false);
   const selectedGroupRef = useRef<string | null>(null);
   const snapshotVersionRef = useRef(0);
+  const appliedSnapshotRef = useRef(0);
 
   const handleSelectGroup = useCallback((id: string | null) => {
     if (id === selectedGroupId) return;
@@ -67,7 +68,8 @@ export default function HomePage() {
     const version = ++snapshotVersionRef.current;
     const detail = await api.getGroup(id, signal);
     const agents = await Promise.all(detail.agents.map(a => api.getAgent(a.id, signal)));
-    if (signal?.aborted || selectedGroupRef.current !== id || version !== snapshotVersionRef.current) return;
+    if (signal?.aborted || selectedGroupRef.current !== id || version < appliedSnapshotRef.current) return;
+    appliedSnapshotRef.current = version;
 
     setGroupDetail(detail);
     setGroupAgents(agents.filter(Boolean) as AgentInfo[]);

@@ -194,6 +194,29 @@ test.describe('Agent Management', () => {
 // ─── Chat & Messaging ─────────────────────────────────────
 
 test.describe('Chat & Messaging', () => {
+  test('SSEReconnect still loads group history when the stream is unavailable', async ({ page, request }) => {
+    const name = uid('StreamUnavailable');
+    const group = await createGroupViaAPI(request, name);
+    try {
+      const content = uid('History');
+      const response = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+        data: { senderName: 'Tester', content },
+      });
+      expect(response.ok()).toBeTruthy();
+      await expect.poll(async () => {
+        const detail = await (await request.get(`${apiBaseURL}/api/groups/${group.id}`)).json() as { messages: { content: string }[] };
+        return detail.messages.some(message => message.content === content);
+      }).toBe(true);
+
+      await page.route('**/api/groups/*/stream', route => route.abort());
+      await waitForApp(page);
+      await page.getByText(name).click();
+      await expect(page.getByTestId('chat-messages').getByText(content)).toBeVisible();
+    } finally {
+      await deleteGroupViaAPI(request, group.id);
+    }
+  });
+
   test('SSEReconnect recovers persisted messages posted while offline once', async ({ page, context, request }) => {
     const name = uid('Reconnect');
     const group = await createGroupViaAPI(request, name);
