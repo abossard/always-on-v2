@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useChallengeMode } from '../../challengeMode';
@@ -6,7 +7,7 @@ const BRIEFING_DELAY_MS = 1200;
 const CURTAIN_DELAY_MS = 650;
 const CURTAIN_VISIBLE_MS = 700;
 
-export function ChallengeModeGuard() {
+export function ChallengeModeGuard({ children }: { children: ReactNode }) {
   const { enabled } = useChallengeMode();
   const location = useLocation();
   const checkboxRef = useRef<HTMLInputElement>(null);
@@ -15,17 +16,20 @@ export function ChallengeModeGuard() {
   const [briefingDismissed, setBriefingDismissed] = useState(false);
   const [countdownMs, setCountdownMs] = useState(BRIEFING_DELAY_MS);
   const [syncCurtainVisible, setSyncCurtainVisible] = useState(false);
+  const [curtainCompleted, setCurtainCompleted] = useState(false);
 
   useEffect(() => {
     if (!enabled) {
       setBriefingDismissed(true);
       setSyncCurtainVisible(false);
+      setCurtainCompleted(true);
       return;
     }
 
     setBriefingAcknowledged(false);
     setBriefingDismissed(false);
     setSyncCurtainVisible(false);
+    setCurtainCompleted(false);
     setCountdownMs(BRIEFING_DELAY_MS);
 
     const startedAt = Date.now();
@@ -64,6 +68,7 @@ export function ChallengeModeGuard() {
       setSyncCurtainVisible(true);
       hideTimerId = window.setTimeout(() => {
         setSyncCurtainVisible(false);
+        setCurtainCompleted(true);
       }, CURTAIN_VISIBLE_MS);
     }, CURTAIN_DELAY_MS);
 
@@ -73,14 +78,16 @@ export function ChallengeModeGuard() {
     };
   }, [enabled, briefingDismissed, location.pathname]);
 
-  if (!enabled) {
-    return null;
-  }
-
   const canDismiss = briefingAcknowledged && countdownMs === 0;
+  const routeReady = !enabled || (briefingDismissed && curtainCompleted && !syncCurtainVisible);
+
+  if (!enabled) {
+    return <>{children}</>;
+  }
 
   return (
     <>
+      {routeReady && children}
       {!briefingDismissed && (
         <div
           data-testid="challenge-briefing"
