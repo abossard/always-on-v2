@@ -470,12 +470,9 @@ public sealed class OrchestratorService(
             });
         }
 
-        var nodeIds = resolvedNodes.Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
         var resolvedEdges = new List<WorkflowEdge>(edges?.Length ?? 0);
         foreach (var edge in edges ?? [])
         {
-            if (!nodeIds.Contains(edge.FromNodeId) || !nodeIds.Contains(edge.ToNodeId))
-                return $"Error: edge references unknown node id ('{edge.FromNodeId}' → '{edge.ToNodeId}').";
             resolvedEdges.Add(new WorkflowEdge
             {
                 FromNodeId = edge.FromNodeId,
@@ -496,7 +493,9 @@ public sealed class OrchestratorService(
         };
 
         var groupGrain = grainFactory.GetGrain<IChatGroupGrain>(groupId);
-        await groupGrain.SetWorkflowAsync(workflow);
+        var errors = await groupGrain.SetWorkflowAsync(workflow);
+        if (errors.Count > 0)
+            return "Error: " + string.Join("; ", errors.Select(e => $"{e.Key}: {string.Join(", ", e.Value)}"));
 
         logger.OrchestratorBuiltWorkflow(workflowName, groupName, resolvedNodes.Count, resolvedEdges.Count);
 

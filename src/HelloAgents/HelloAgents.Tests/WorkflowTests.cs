@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using HelloAgents.Api;
 
 namespace HelloAgents.Tests;
@@ -6,6 +7,54 @@ namespace HelloAgents.Tests;
 public abstract class WorkflowTests(HttpClient client)
 {
     private readonly HelloAgentsApi _api = new(client);
+
+    [Test]
+    [Timeout(120_000)]
+    public async Task InvalidDefinitionsAreRejectedWithoutChangingWorkflowOrExecutions(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var group = await _api.CreateGroup("Invalid Workflow", "validation");
+        var original = await _api.GetWorkflow(group.Id);
+        var valid = new WorkflowDefinition
+        {
+            Id = "wf-validation",
+            Name = "Validation",
+            Nodes = [new WorkflowNode { Id = "a", Type = "broadcast" }, new WorkflowNode { Id = "b", Type = "hitl" }],
+            Edges = [new WorkflowEdge { FromNodeId = "a", ToNodeId = "b" }]
+        };
+        var cases = new (WorkflowDefinition Workflow, string Field)[]
+        {
+            (valid with { Nodes = [valid.Nodes[0], valid.Nodes[0]] }, "Nodes"),
+            (valid with { Nodes = [valid.Nodes[0], new WorkflowNode { Id = "", Type = "broadcast" }] }, "Nodes"),
+            (valid with { Nodes = [valid.Nodes[0], new WorkflowNode { Id = "b", Type = "unknown" }] }, "Nodes"),
+            (valid with { Nodes = [valid.Nodes[0], new WorkflowNode { Id = "b", Type = "agent" }] }, "Nodes"),
+            (valid with { Nodes = [valid.Nodes[0], new WorkflowNode { Id = "b", Type = "tool" }] }, "Nodes"),
+            (valid with { Edges = [new WorkflowEdge { FromNodeId = "missing", ToNodeId = "b" }] }, "Edges"),
+            (valid with { Edges = [new WorkflowEdge { FromNodeId = "a", ToNodeId = "missing" }] }, "Edges"),
+            (valid with { Edges = [new WorkflowEdge { FromNodeId = "a", ToNodeId = "a" }] }, "Edges"),
+            (valid with { Edges = [valid.Edges[0], new WorkflowEdge { FromNodeId = "b", ToNodeId = "a" }] }, "Edges"),
+            (valid with { Edges = [new WorkflowEdge { FromNodeId = "a", ToNodeId = "b", Condition = "true" }] }, "Edges"),
+            (valid with { Edges = [new WorkflowEdge { FromNodeId = "a", ToNodeId = "b", Condition = " " }] }, "Edges")
+        };
+
+        foreach (var (workflow, field) in cases)
+        {
+            using var response = await _api.SetWorkflow(group.Id, workflow);
+            await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
+            await Assert.That(body.RootElement.GetProperty("errors").EnumerateObject()
+                .Any(error => error.Name.Contains(field, StringComparison.OrdinalIgnoreCase))).IsTrue();
+            var current = await _api.GetWorkflow(group.Id);
+            await Assert.That(current!.Id).IsEqualTo(original!.Id);
+            await Assert.That(current.Version).IsEqualTo(original.Version);
+            var executions = await _api.GetExecutions(group.Id);
+            await Assert.That(executions!.Active.Length).IsEqualTo(0);
+            await Assert.That(executions.History.Length).IsEqualTo(0);
+        }
+
+        using var validResponse = await _api.SetWorkflow(group.Id, valid);
+        await Assert.That(validResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+    }
 
     [Test]
     [Timeout(120_000)]
