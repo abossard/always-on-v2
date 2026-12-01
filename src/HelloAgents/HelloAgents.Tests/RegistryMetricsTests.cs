@@ -9,6 +9,13 @@ namespace HelloAgents.Tests;
 public class RegistryMetricsTests
 {
     [Test]
+    public async Task RegistriesOptOutOfIdleCollection()
+    {
+        await Assert.That(Attribute.IsDefined(typeof(GroupRegistryGrain), typeof(Orleans.KeepAliveAttribute))).IsTrue();
+        await Assert.That(Attribute.IsDefined(typeof(AgentRegistryGrain), typeof(Orleans.KeepAliveAttribute))).IsTrue();
+    }
+
+    [Test]
     public async Task RegistriesHydrateAndClearTheirContributions()
     {
         var measurements = new Dictionary<string, long>();

@@ -2,6 +2,7 @@ using HelloAgents.Api.Telemetry;
 
 namespace HelloAgents.Api.Grains;
 
+[KeepAlive]
 public sealed class GroupRegistryGrain(
     [PersistentState("groupregistry", "Default")] IPersistentState<RegistryGrainState> state)
     : Grain, IGroupRegistryGrain
@@ -38,6 +39,7 @@ public sealed class GroupRegistryGrain(
         => Task.FromResult(new Dictionary<string, string>(state.State.Entries));
 }
 
+[KeepAlive]
 public sealed class AgentRegistryGrain(
     [PersistentState("agentregistry", "Default")] IPersistentState<RegistryGrainState> state)
     : Grain, IAgentRegistryGrain
