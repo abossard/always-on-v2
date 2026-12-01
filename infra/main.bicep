@@ -93,6 +93,11 @@ param apps array = [
     cacheDuration: ''
     probePath: '/health'
     displayName: 'HelloOrleons'
+    usesOrleansClustering: true
+    cosmosContainer: 'helloorleons-storage'
+    containers: [
+      { name: 'helloorleons-storage', partitionKeyPaths: ['/PartitionKey'] }
+    ]
   }
   {
     name: 'darkux'
@@ -101,6 +106,10 @@ param apps array = [
     cacheDuration: ''
     probePath: '/health'
     displayName: 'DarkUX Challenge'
+    cosmosContainer: 'darkux-users'
+    containers: [
+      { name: 'darkux-users', partitionKeyPaths: ['/userId'] }
+    ]
   }
   {
     name: 'helloagents'
@@ -112,6 +121,14 @@ param apps array = [
     usesAI: true
     usesQueues: true
     usesAppMetrics: true
+    usesOrleansClustering: true
+    cosmosContainer: 'helloagents-storage'
+    containers: [
+      { name: 'helloagents-storage', partitionKeyPaths: ['/PartitionKey'] }
+      { name: 'entity-metrics', partitionKeyPaths: ['/entityType'] }
+      { name: 'metrics-leases', partitionKeyPaths: ['/id'] }
+      { name: 'analytics-events', partitionKeyPaths: ['/eventType'], defaultTtl: 7776000 }
+    ]
   }
   {
     name: 'graphorleons'
@@ -121,6 +138,29 @@ param apps array = [
     probePath: '/health'
     displayName: 'GraphOrleons'
     usesEventHubs: true
+    usesOrleansClustering: true
+    cosmosContainer: 'graphorleons-grainstate'
+    cosmosModelsContainer: 'graphorleons-models'
+    containers: [
+      { name: 'graphorleons-grainstate', partitionKeyPaths: ['/PartitionKey'] }
+      {
+        name: 'graphorleons-models'
+        partitionKeyPaths: ['/tenantId', '/modelId']
+        partitionKeyKind: 'MultiHash'
+        indexingPolicy: {
+          automatic: true
+          indexingMode: 'consistent'
+          includedPaths: [
+            { path: '/*' }
+          ]
+          excludedPaths: [
+            { path: '/nodes/*' }
+            { path: '/edges/*' }
+            { path: '/"_etag"/?' }
+          ]
+        }
+      }
+    ]
   }
 ]
 
@@ -221,64 +261,22 @@ module global 'global.bicep' = {
 // Each app declares only the Cosmos containers it needs.
 // The generic module creates: identity, Cosmos RBAC, App Insights RBAC, containers.
 
-var appContainers = [
-  // [0] helloorleons — grain storage only (clustering moves to stamp Cosmos)
-  [
-    { name: 'helloorleons-storage', partitionKeyPaths: ['/PartitionKey'] }
-  ]
-  // [1] darkux
-  [
-    { name: 'darkux-users', partitionKeyPaths: ['/userId'] }
-  ]
-  // [2] helloagents — grain storage only (clustering moves to stamp Cosmos)
-  [
-    { name: 'helloagents-storage', partitionKeyPaths: ['/PartitionKey'] }
-    { name: 'entity-metrics', partitionKeyPaths: ['/entityType'] }
-    { name: 'metrics-leases', partitionKeyPaths: ['/id'] }
-    { name: 'analytics-events', partitionKeyPaths: ['/eventType'], defaultTtl: 7776000 }
-  ]
-  // [3] graphorleons — grain state + models (clustering moves to stamp Cosmos)
-  [
-    { name: 'graphorleons-grainstate', partitionKeyPaths: ['/PartitionKey'] }
-    {
-      name: 'graphorleons-models'
-      partitionKeyPaths: ['/tenantId', '/modelId']
-      partitionKeyKind: 'MultiHash'
-      indexingPolicy: {
-        automatic: true
-        indexingMode: 'consistent'
-        includedPaths: [
-          { path: '/*' }
-        ]
-        excludedPaths: [
-          { path: '/nodes/*' }
-          { path: '/edges/*' }
-          { path: '/"_etag"/?' }
-        ]
-      }
-    }
-  ]
-]
-
-module appInfra 'app-infra.bicep' = [
-  for (app, i) in apps: {
-    name: 'deploy-app-${app.name}'
-    scope: globalRg
-    params: {
-      baseName: baseName
-      location: globalLocation
-      appName: app.name
-      cosmosAccountName: global.outputs.cosmosName
-      cosmosDatabaseName: app.name
-      cosmosAutoscaleMaxThroughput: cosmosAutoscaleMaxThroughput
-      cosmosMode: cosmosMode
-      appInsightsId: global.outputs.appInsightsId
-      containers: appContainers[i]
-      eventHubsNamespaceName: app.name == 'graphorleons' ? global.outputs.eventHubsNamespaceName : ''
-      cosmosAppRoleId: global.outputs.cosmosAppRoleId
-    }
+module appCatalog 'app-catalog.bicep' = {
+  name: 'deploy-app-catalog'
+  scope: globalRg
+  params: {
+    apps: apps
+    baseName: baseName
+    location: globalLocation
+    cosmosAccountName: global.outputs.cosmosName
+    cosmosAutoscaleMaxThroughput: cosmosAutoscaleMaxThroughput
+    cosmosMode: cosmosMode
+    appInsightsId: global.outputs.appInsightsId
+    eventHubsNamespaceName: global.outputs.eventHubsNamespaceName
+    eventHubEndpoint: global.outputs.graphEventsConnectionString
+    cosmosAppRoleId: global.outputs.cosmosAppRoleId
   }
-]
+}
 
 // ============================================================================
 // AI Foundry — Hub, Project, and Global Model Deployments
@@ -291,12 +289,7 @@ module ai 'ai.bicep' = {
     baseName: baseName
     location: globalLocation
     appInsightsId: global.outputs.appInsightsId
-    appIdentityPrincipalIds: concat([
-      appInfra[0].outputs.identityPrincipalId
-      appInfra[1].outputs.identityPrincipalId
-      appInfra[2].outputs.identityPrincipalId
-      appInfra[3].outputs.identityPrincipalId
-    ], empty(ciServicePrincipalId) ? [] : [ciServicePrincipalId])
+    appIdentityPrincipalIds: concat(appCatalog.outputs.identities, empty(ciServicePrincipalId) ? [] : [ciServicePrincipalId])
     enablePrivateEndpoints: enablePrivateEndpoints
     gpt41MiniCapacity: gpt41MiniCapacity
   }
@@ -371,51 +364,7 @@ module stampLookup 'stamp-lookup.bicep' = [
 // Helper: map each stamp to its region index for accessing regional outputs
 var stampRegionIndex = [for stamp in allStamps: indexOf(map(regions, r => r.key), stamp.regionKey)]
 
-// Build per-app outputs for Flux vars
-// Note: when adding apps, add an entry here and wire the corresponding module outputs.
-var appFluxVars = [
-  {
-    name: apps[0].name
-    namespace: apps[0].namespace
-    identityClientId: appInfra[0].outputs.identityClientId
-    identityId: appInfra[0].outputs.identityId
-    identityPrincipalId: appInfra[0].outputs.identityPrincipalId
-    cosmosDatabase: appInfra[0].outputs.databaseName
-    cosmosContainer: appInfra[0].outputs.containerNames[0]
-    aiServicesEndpoint: ai.outputs.aiServicesEndpoint
-  }
-  {
-    name: apps[1].name
-    namespace: apps[1].namespace
-    identityClientId: appInfra[1].outputs.identityClientId
-    identityId: appInfra[1].outputs.identityId
-    cosmosDatabase: appInfra[1].outputs.databaseName
-    cosmosContainer: appInfra[1].outputs.containerNames[0]
-    aiServicesEndpoint: ai.outputs.aiServicesEndpoint
-  }
-  {
-    name: apps[2].name
-    namespace: apps[2].namespace
-    identityClientId: appInfra[2].outputs.identityClientId
-    identityId: appInfra[2].outputs.identityId
-    identityPrincipalId: appInfra[2].outputs.identityPrincipalId
-    cosmosDatabase: appInfra[2].outputs.databaseName
-    cosmosContainer: appInfra[2].outputs.containerNames[0]
-    aiServicesEndpoint: ai.outputs.aiServicesEndpoint
-  }
-  {
-    name: apps[3].name
-    namespace: apps[3].namespace
-    identityClientId: appInfra[3].outputs.identityClientId
-    identityId: appInfra[3].outputs.identityId
-    identityPrincipalId: appInfra[3].outputs.identityPrincipalId
-    cosmosDatabase: appInfra[3].outputs.databaseName
-    cosmosContainer: appInfra[3].outputs.containerNames[0]
-    cosmosModelsContainer: appInfra[3].outputs.containerNames[1]
-    aiServicesEndpoint: ai.outputs.aiServicesEndpoint
-    eventHubEndpoint: global.outputs.graphEventsConnectionString
-  }
-]
+var appFluxVars = appCatalog.outputs.fluxVars
 
 module stamps 'stamp.bicep' = [
   for (stamp, i) in allStamps: {
@@ -502,70 +451,19 @@ module dnsFederatedCreds 'dns-federated-credentials.bicep' = [
 // One federated credential per app identity per stamp, so pods on each cluster
 // can authenticate as the app's managed identity via the K8s ServiceAccount.
 //
-// Separate loops per app (not a flattened single loop) because Bicep's ARM
-// codegen emits bare copyIndex() when referencing stamps[idx % N].outputs.*
-// from a loop with a different count than the stamps loop.
-
+// Keep the app loop in a child module so stamp output references use the stamp index.
 @batchSize(1)
-module fedCredHelloorleons 'app-federated-creds.bicep' = [
+module appStampFederatedCreds 'app-stamp-federated-creds.bicep' = [
   for (stamp, i) in allStamps: {
-    name: 'deploy-${apps[0].name}-fedcred-${stamp.regionKey}-${stamp.stampKey}'
+    name: 'deploy-app-fedcreds-${stamp.regionKey}-${stamp.stampKey}'
     scope: globalRg
-    dependsOn: [appInfra]
     params: {
-      identityName: 'id-${apps[0].name}-${baseName}'
+      apps: apps
+      baseName: baseName
       stampName: stamps[i].outputs.stampName
       oidcIssuerUrl: stamps[i].outputs.aksOidcIssuerUrl
-      serviceAccountNamespace: apps[0].namespace
-      serviceAccountName: apps[0].name
-    }
-  }
-]
-
-@batchSize(1)
-module fedCredDarkux 'app-federated-creds.bicep' = [
-  for (stamp, i) in allStamps: {
-    name: 'deploy-${apps[1].name}-fedcred-${stamp.regionKey}-${stamp.stampKey}'
-    scope: globalRg
-    dependsOn: [appInfra]
-    params: {
-      identityName: 'id-${apps[1].name}-${baseName}'
-      stampName: stamps[i].outputs.stampName
-      oidcIssuerUrl: stamps[i].outputs.aksOidcIssuerUrl
-      serviceAccountNamespace: apps[1].namespace
-      serviceAccountName: apps[1].name
-    }
-  }
-]
-
-@batchSize(1)
-module fedCredHelloagents 'app-federated-creds.bicep' = [
-  for (stamp, i) in allStamps: {
-    name: 'deploy-${apps[2].name}-fedcred-${stamp.regionKey}-${stamp.stampKey}'
-    scope: globalRg
-    dependsOn: [appInfra]
-    params: {
-      identityName: 'id-${apps[2].name}-${baseName}'
-      stampName: stamps[i].outputs.stampName
-      oidcIssuerUrl: stamps[i].outputs.aksOidcIssuerUrl
-      serviceAccountNamespace: apps[2].namespace
-      serviceAccountName: apps[2].name
-    }
-  }
-]
-
-@batchSize(1)
-module fedCredGraphorleons 'app-federated-creds.bicep' = [
-  for (stamp, i) in allStamps: {
-    name: 'deploy-${apps[3].name}-fedcred-${stamp.regionKey}-${stamp.stampKey}'
-    scope: globalRg
-    dependsOn: [appInfra]
-    params: {
-      identityName: 'id-${apps[3].name}-${baseName}'
-      stampName: stamps[i].outputs.stampName
-      oidcIssuerUrl: stamps[i].outputs.aksOidcIssuerUrl
-      serviceAccountNamespace: apps[3].namespace
-      serviceAccountName: apps[3].name
+      regionKey: stamp.regionKey
+      stampKey: stamp.stampKey
     }
   }
 ]
@@ -574,113 +472,32 @@ module fedCredGraphorleons 'app-federated-creds.bicep' = [
 // App Front Door Routing (generic module — reused per app)
 // ============================================================================
 
-module helloOrleonsRouting 'app-routing.bicep' = if (enableCustomDomain) {
-  name: 'deploy-routing-${apps[0].name}'
+module appRouting 'app-routing.bicep' = [for app in apps: if (enableCustomDomain) {
+  name: 'deploy-routing-${app.name}'
   scope: globalRg
   params: {
     domainName: domainName
-    appName: apps[0].name
-    subdomain: apps[0].subdomain
+    appName: app.name
+    subdomain: app.subdomain
     stamps: allStamps
-    cacheDuration: apps[0].cacheDuration
-    probePath: apps[0].probePath
+    cacheDuration: app.cacheDuration
+    probePath: app.probePath
     frontDoorName: global.outputs.frontDoorName
     frontDoorEndpointName: global.outputs.frontDoorEndpointName
   }
-}
+}]
 
-module helloOrleonsRoutingDefault 'app-routing-default.bicep' = if (!enableCustomDomain) {
-  name: 'deploy-routing-default-${apps[0].name}'
+module appRoutingDefault 'app-routing-default.bicep' = [for app in apps: if (!enableCustomDomain) {
+  name: 'deploy-routing-default-${app.name}'
   scope: globalRg
   params: {
-    appName: apps[0].name
+    appName: app.name
     baseName: baseName
     stamps: allStamps
-    probePath: apps[0].probePath
+    probePath: app.probePath
     frontDoorName: global.outputs.frontDoorName
   }
-}
-
-module darkUxRouting 'app-routing.bicep' = if (enableCustomDomain) {
-  name: 'deploy-routing-${apps[1].name}'
-  scope: globalRg
-  params: {
-    domainName: domainName
-    appName: apps[1].name
-    subdomain: apps[1].subdomain
-    stamps: allStamps
-    cacheDuration: apps[1].cacheDuration
-    probePath: apps[1].probePath
-    frontDoorName: global.outputs.frontDoorName
-    frontDoorEndpointName: global.outputs.frontDoorEndpointName
-  }
-}
-
-module darkUxRoutingDefault 'app-routing-default.bicep' = if (!enableCustomDomain) {
-  name: 'deploy-routing-default-${apps[1].name}'
-  scope: globalRg
-  params: {
-    appName: apps[1].name
-    baseName: baseName
-    stamps: allStamps
-    probePath: apps[1].probePath
-    frontDoorName: global.outputs.frontDoorName
-  }
-}
-
-module helloAgentsRouting 'app-routing.bicep' = if (enableCustomDomain) {
-  name: 'deploy-routing-${apps[2].name}'
-  scope: globalRg
-  params: {
-    domainName: domainName
-    appName: apps[2].name
-    subdomain: apps[2].subdomain
-    stamps: allStamps
-    cacheDuration: apps[2].cacheDuration
-    probePath: apps[2].probePath
-    frontDoorName: global.outputs.frontDoorName
-    frontDoorEndpointName: global.outputs.frontDoorEndpointName
-  }
-}
-
-module helloAgentsRoutingDefault 'app-routing-default.bicep' = if (!enableCustomDomain) {
-  name: 'deploy-routing-default-${apps[2].name}'
-  scope: globalRg
-  params: {
-    appName: apps[2].name
-    baseName: baseName
-    stamps: allStamps
-    probePath: apps[2].probePath
-    frontDoorName: global.outputs.frontDoorName
-  }
-}
-
-module graphOrleonsRouting 'app-routing.bicep' = if (enableCustomDomain) {
-  name: 'deploy-routing-${apps[3].name}'
-  scope: globalRg
-  params: {
-    domainName: domainName
-    appName: apps[3].name
-    subdomain: apps[3].subdomain
-    stamps: allStamps
-    cacheDuration: apps[3].cacheDuration
-    probePath: apps[3].probePath
-    frontDoorName: global.outputs.frontDoorName
-    frontDoorEndpointName: global.outputs.frontDoorEndpointName
-  }
-}
-
-module graphOrleonsRoutingDefault 'app-routing-default.bicep' = if (!enableCustomDomain) {
-  name: 'deploy-routing-default-${apps[3].name}'
-  scope: globalRg
-  params: {
-    appName: apps[3].name
-    baseName: baseName
-    stamps: allStamps
-    probePath: apps[3].probePath
-    frontDoorName: global.outputs.frontDoorName
-  }
-}
+}]
 
 // ============================================================================
 // Dev Permissions (optional — grants admin access to data planes)
@@ -820,60 +637,22 @@ output dnsZoneName string = domainName
 output aksClusterNames array = [
   for (stamp, i) in allStamps: stamps[i].outputs.aksClusterName
 ]
-output helloOrleonsIdentityClientId string = appInfra[0].outputs.identityClientId
+output helloOrleonsIdentityClientId string = (toObject(appCatalog.outputs.fluxVars, app => app.name).?helloorleons.?identityClientId) ?? ''
 output appInsightsConnectionString string = global.outputs.appInsightsConnectionString
-output darkUxIdentityClientId string = appInfra[1].outputs.identityClientId
+output darkUxIdentityClientId string = (toObject(appCatalog.outputs.fluxVars, app => app.name).?darkux.?identityClientId) ?? ''
 output aiServicesEndpoint string = ai.outputs.aiServicesEndpoint
 output aiServicesName string = ai.outputs.aiServicesName
 output aiHubName string = ai.outputs.hubName
 output aiProjectName string = ai.outputs.projectName
 
-output graphOrleonsIdentityClientId string = appInfra[3].outputs.identityClientId
+output graphOrleonsIdentityClientId string = (toObject(appCatalog.outputs.fluxVars, app => app.name).?graphorleons.?identityClientId) ?? ''
 
 // Generic app endpoints — used by CI/CD to display all URLs
-output appEndpoints array = enableCustomDomain ? [
-  {
-    name: apps[0].name
-    frontDoorUrl: 'https://${helloOrleonsRouting!.outputs.hostname}'
-    stampOrigins: helloOrleonsRouting!.outputs.stampOrigins
-  }
-  {
-    name: apps[1].name
-    frontDoorUrl: 'https://${darkUxRouting!.outputs.hostname}'
-    stampOrigins: darkUxRouting!.outputs.stampOrigins
-  }
-  {
-    name: apps[2].name
-    frontDoorUrl: 'https://${helloAgentsRouting!.outputs.hostname}'
-    stampOrigins: helloAgentsRouting!.outputs.stampOrigins
-  }
-  {
-    name: apps[3].name
-    frontDoorUrl: 'https://${graphOrleonsRouting!.outputs.hostname}'
-    stampOrigins: graphOrleonsRouting!.outputs.stampOrigins
-  }
-] : [
-  {
-    name: apps[0].name
-    frontDoorUrl: 'https://${helloOrleonsRoutingDefault!.outputs.hostname}'
-    stampOrigins: []
-  }
-  {
-    name: apps[1].name
-    frontDoorUrl: 'https://${darkUxRoutingDefault!.outputs.hostname}'
-    stampOrigins: []
-  }
-  {
-    name: apps[2].name
-    frontDoorUrl: 'https://${helloAgentsRoutingDefault!.outputs.hostname}'
-    stampOrigins: []
-  }
-  {
-    name: apps[3].name
-    frontDoorUrl: 'https://${graphOrleonsRoutingDefault!.outputs.hostname}'
-    stampOrigins: []
-  }
-]
+output appEndpoints array = [for (app, i) in apps: {
+  name: app.name
+  frontDoorUrl: enableCustomDomain ? 'https://${appRouting[i]!.outputs.hostname}' : 'https://${appRoutingDefault[i]!.outputs.hostname}'
+  stampOrigins: enableCustomDomain ? appRouting[i]!.outputs.stampOrigins : []
+}]
 output apexDomain string = 'https://${domainName}'
 output frontDoorEndpoint string = 'https://${global.outputs.fdEndpointHostName}'
 
