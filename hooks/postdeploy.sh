@@ -637,14 +637,6 @@ if [ "$ENDPOINTS" != "[]" ] && [ "$ENDPOINTS" != "null" ]; then
         URL_OK=1
         break
       fi
-      STATUS=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${url}/" 2>/dev/null || echo "000")
-      LAST_STATUS="$STATUS"
-      if [ "$STATUS" = "200" ] || [ "$STATUS" = "301" ] || [ "$STATUS" = "302" ]; then
-        echo "   ✅ ${url}/ → $STATUS"
-        HEALTH_OK=$((HEALTH_OK + 1))
-        URL_OK=1
-        break
-      fi
       sleep 30
     done
     if [ "$URL_OK" -eq 0 ]; then
