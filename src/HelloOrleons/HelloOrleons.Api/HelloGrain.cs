@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Options;
 using Orleans.Runtime;
 
 namespace HelloOrleons.Api;
@@ -11,40 +10,12 @@ public sealed class HelloGrainState
 }
 
 public sealed class HelloGrain(
-    [PersistentState("hello")] IPersistentState<HelloGrainState> state,
-    IOptions<GrainConfig> grainConfig) : Grain, IHelloGrain
+    [PersistentState("hello")] IPersistentState<HelloGrainState> state) : Grain, IHelloGrain
 {
-    long _inMemoryCount;
-    bool _dirty;
-
-    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    public async Task<HelloResponse> SayHello()
     {
-        _inMemoryCount = state.State.Count;
-
-        var interval = TimeSpan.FromSeconds(grainConfig.Value.FlushIntervalSeconds);
-        this.RegisterGrainTimer(FlushAsync, interval, interval);
-        return Task.CompletedTask;
-    }
-
-    public Task<HelloResponse> SayHello()
-    {
-        _inMemoryCount++;
-        _dirty = true;
-        return Task.FromResult(new HelloResponse(this.GetPrimaryKeyString(), _inMemoryCount));
-    }
-
-    async Task FlushAsync()
-    {
-        if (!_dirty) return;
-
-        state.State.Count = _inMemoryCount;
+        state.State.Count++;
         await state.WriteStateAsync();
-
-        _dirty = false;
-    }
-
-    public override async Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
-    {
-        await FlushAsync();
+        return new HelloResponse(this.GetPrimaryKeyString(), state.State.Count);
     }
 }

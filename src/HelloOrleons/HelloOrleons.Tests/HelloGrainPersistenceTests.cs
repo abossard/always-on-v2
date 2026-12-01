@@ -1,5 +1,4 @@
 using HelloOrleons.Api;
-using Microsoft.Extensions.Options;
 using Orleans.Runtime;
 
 namespace HelloOrleons.Tests;
@@ -10,7 +9,7 @@ public sealed class HelloGrainPersistenceTests
     public async Task SayHelloWaitsForWriteAndPropagatesFailure()
     {
         var state = new PendingState();
-        var grain = new HelloGrain(state, Options.Create(new GrainConfig()));
+        var grain = new HelloGrain(state);
 
         async Task SayHello() => await grain.SayHello();
         var response = SayHello();

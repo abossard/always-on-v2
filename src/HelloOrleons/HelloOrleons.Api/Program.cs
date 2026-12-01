@@ -5,8 +5,6 @@ var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseKestrelHttpsConfiguration();
 builder.AddServiceDefaults();
 
-builder.Services.Configure<GrainConfig>(builder.Configuration.GetSection(GrainConfig.Section));
-
 builder.AddAlwaysOnOrleans();
 
 var app = builder.Build();
