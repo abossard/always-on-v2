@@ -218,12 +218,14 @@ function Inner({ groupId, agents }: Props) {
   // Debounce SSE-triggered refreshes so a burst of workflow events causes one fetch.
   const refreshTimerRef = useRef<NodeJS.Timeout | null>(null);
   const executionRefreshRef = useRef(0);
+  const appliedExecutionRefreshRef = useRef(0);
 
   const refreshExecution = useCallback(async (signal?: AbortSignal) => {
     const version = ++executionRefreshRef.current;
     try {
       const exec = await api.getWorkflowExecution(groupId, signal);
-      if (signal?.aborted || version !== executionRefreshRef.current) return;
+      if (signal?.aborted || version < appliedExecutionRefreshRef.current) return;
+      appliedExecutionRefreshRef.current = version;
       setExecution(exec);
       if (exec) {
         setHitlSubmitting((prev) => {
@@ -254,6 +256,7 @@ function Inner({ groupId, agents }: Props) {
   useEffect(() => {
     let cancelled = false;
     const executionRefresh = executionRefreshRef;
+    const appliedExecutionRefresh = appliedExecutionRefreshRef;
     (async () => {
       try {
         const wf = await api.getWorkflow(groupId);
@@ -268,7 +271,7 @@ function Inner({ groupId, agents }: Props) {
     })();
     return () => {
       cancelled = true;
-      executionRefresh.current++;
+      appliedExecutionRefresh.current = ++executionRefresh.current;
       if (refreshTimerRef.current) {
         clearTimeout(refreshTimerRef.current);
         refreshTimerRef.current = null;

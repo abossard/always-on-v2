@@ -290,6 +290,8 @@ test.describe('Chat & Messaging', () => {
     test.setTimeout(60_000);
     const name = uid('ReconnectWorkflow');
     const group = await createGroupViaAPI(request, name);
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>(resolve => { releaseSnapshot = resolve; });
     try {
       const workflow = {
         id: uid('workflow'), name: 'Reconnect workflow',
@@ -322,9 +324,32 @@ test.describe('Chat & Messaging', () => {
       }, { timeout: 30_000 }).toBe('awaiting_hitl');
       await expect(node).toHaveAttribute('data-status', 'pending');
 
+      let snapshotStarted!: () => void;
+      let failedRefresh!: () => void;
+      const snapshotReady = new Promise<void>(resolve => { snapshotStarted = resolve; });
+      const refreshFailed = new Promise<void>(resolve => { failedRefresh = resolve; });
+      let requests = 0;
+      await page.route(`${apiBaseURL}/api/groups/${group.id}/workflow/execution`, async route => {
+        requests++;
+        if (requests === 1) {
+          const response = await route.fetch();
+          snapshotStarted();
+          await snapshotGate;
+          await route.fulfill({ response });
+        } else {
+          await route.fulfill({ status: 503 });
+          failedRefresh();
+        }
+      });
       await context.setOffline(false);
+      await snapshotReady;
+      const discussion = await request.post(`${apiBaseURL}/api/groups/${group.id}/discuss`, { data: {} });
+      expect(discussion.status()).toBe(202);
+      await refreshFailed;
+      releaseSnapshot();
       await expect(node).toHaveAttribute('data-status', 'awaiting_hitl', { timeout: 15_000 });
     } finally {
+      releaseSnapshot();
       await context.setOffline(false);
       await deleteGroupViaAPI(request, group.id);
     }
