@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Threading.Channels;
 using HelloAgents.Api;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -42,6 +43,7 @@ public class IntentAdmissionTests
         var group = await api.CreateGroup("intent admission");
         var agent = await api.CreateAgent("agent", "Test persona");
         var cluster = app.Services.GetRequiredService<IClusterClient>();
+        var chatClient = (BlockedChatClient)app.Services.GetRequiredService<IChatClient>();
         await cluster.GetGrain<IChatGroupGrain>(group.Id).SetWorkflowAsync(new WorkflowDefinition
         {
             Id = "disabled", Name = "disabled", Nodes = [], Edges = []
@@ -69,9 +71,11 @@ public class IntentAdmissionTests
         (await api.SendMessage(group.Id, "user", "input A")).EnsureSuccessStatusCode();
         var first = await ReadUntil(reader, events, m => m.EventType == EventType.Thinking && m.SenderName == "agent", cts.Token);
         var a = first.Id["thinking-".Length..];
+        await chatClient.WaitForCallAsync(cts.Token);
         (await api.SendMessage(group.Id, "user", "input B")).EnsureSuccessStatusCode();
         var second = await ReadUntil(reader, events, m => m.EventType == EventType.Thinking && m.SenderName == "agent" && m.Id != first.Id, cts.Token);
         var b = second.Id["thinking-".Length..];
+        await chatClient.WaitForCallAsync(cts.Token);
 
         await results.OnNextAsync(new IntentResult(group.Id, "stale partial", a, IntentType.Response, IsPartial: true));
         await results.OnNextAsync(new IntentResult(group.Id, "", a, IntentType.Response, Failed: true));
@@ -93,17 +97,23 @@ public class IntentAdmissionTests
         await Assert.That(events.Count(m => m.Content == "current final")).IsEqualTo(1);
         await Assert.That((await api.GetAgent(agent.Id)).ReflectionJournal).IsEqualTo("reflection");
 
+        await results.OnNextAsync(new IntentResult(group.Id, "", c, IntentType.Response, Failed: true));
+        await ReadUntil(reader, events, m => m.Content.Contains("couldn't respond", StringComparison.Ordinal), cts.Token);
+        await Assert.That(events.Count(m => m.Content.Contains("couldn't respond", StringComparison.Ordinal))).IsEqualTo(1);
+
         ChatGroupDetail actual;
         do
         {
             actual = await api.GetGroup(group.Id);
-            if (actual.Messages.Any(m => m.Content == "barrier"))
+            if (actual.Messages.Any(m => m.Content == "barrier") &&
+                actual.Messages.Any(m => m.Content.Contains("couldn't respond", StringComparison.Ordinal)))
                 break;
             await Task.Delay(100, cts.Token);
         } while (true);
 
-        await Assert.That(actual.Messages.Any(m => m.Content is "stale partial" or "stale final" or "duplicate final" || m.Content.Contains("couldn't respond", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(actual.Messages.Any(m => m.Content is "stale partial" or "stale final" or "duplicate final")).IsFalse();
         await Assert.That(actual.Messages.Count(m => m.Content == "current final")).IsEqualTo(1);
+        await Assert.That(actual.Messages.Count(m => m.Content.Contains("couldn't respond", StringComparison.Ordinal))).IsEqualTo(1);
     }
 
     private static async Task<ChatMessage> ReadUntil(StreamReader reader, List<ChatMessage> events, Func<ChatMessage, bool> predicate, CancellationToken cancellationToken)
@@ -134,6 +144,9 @@ public class IntentAdmissionTests
     private sealed class BlockedChatClient : IChatClient
     {
         private readonly CancellationTokenSource _stop = new();
+        private readonly Channel<bool> _calls = Channel.CreateUnbounded<bool>();
+
+        public async Task WaitForCallAsync(CancellationToken cancellationToken) => await _calls.Reader.ReadAsync(cancellationToken);
 
         public void Dispose()
         {
@@ -148,6 +161,7 @@ public class IntentAdmissionTests
             IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages, ChatOptions? options = null,
             [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
+            await _calls.Writer.WriteAsync(true, cancellationToken);
             await Task.Delay(Timeout.InfiniteTimeSpan, _stop.Token);
             yield break;
         }
