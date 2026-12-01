@@ -457,13 +457,19 @@ resource helloAgentsStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
 
 // RBAC — Storage Queue Data Contributor for HelloAgents identity
 
-var helloAgentsIdentityId = length(appFluxVars) > 2 && appFluxVars[2].name == 'helloagents' ? appFluxVars[2].identityId : ''
+var appFluxByName = toObject(appFluxVars, app => app.name)
+var helloOrleonsApp = appFluxByName.?helloorleons ?? {}
+var darkuxApp = appFluxByName.?darkux ?? {}
+var helloAgentsApp = appFluxByName.?helloagents ?? {}
+var graphOrleonsApp = appFluxByName.?graphorleons ?? {}
+
+var helloAgentsIdentityId = helloAgentsApp.?identityId ?? ''
 
 resource helloAgentsStorageQueueRbac 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(helloAgentsIdentityId)) {
   name: guid(helloAgentsStorage.id, helloAgentsIdentityId, roles.storageQueueDataContributor)
   scope: helloAgentsStorage
   properties: {
-    principalId: length(appFluxVars) > 2 ? appFluxVars[2].identityPrincipalId : ''
+    principalId: helloAgentsApp.?identityPrincipalId ?? ''
     roleDefinitionId: subscriptionResourceId(
       'Microsoft.Authorization/roleDefinitions',
       roles.storageQueueDataContributor
@@ -493,13 +499,13 @@ resource graphOrleonsStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
 
 // RBAC — Storage Queue Data Contributor for GraphOrleons identity
 
-var graphOrleonsIdentityId = length(appFluxVars) > 3 && appFluxVars[3].name == 'graphorleons' ? appFluxVars[3].identityId : ''
+var graphOrleonsIdentityId = graphOrleonsApp.?identityId ?? ''
 
 resource graphOrleonsStorageQueueRbac 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(graphOrleonsIdentityId)) {
   name: guid(graphOrleonsStorage.id, graphOrleonsIdentityId, roles.storageQueueDataContributor)
   scope: graphOrleonsStorage
   properties: {
-    principalId: length(appFluxVars) > 3 ? appFluxVars[3].identityPrincipalId : ''
+    principalId: graphOrleonsApp.?identityPrincipalId ?? ''
     roleDefinitionId: subscriptionResourceId(
       'Microsoft.Authorization/roleDefinitions',
       roles.storageQueueDataContributor
@@ -514,7 +520,7 @@ resource graphOrleonsStorageQueueRbac 'Microsoft.Authorization/roleAssignments@2
 var orleansPrincipalIds = filter(
   map(appFluxVars, app => {
     name: app.name
-    principalId: app.?identityPrincipalId ?? ''
+    principalId: (app.?usesOrleansClustering ?? false) ? (app.?identityPrincipalId ?? '') : ''
   }),
   identity => !empty(identity.principalId)
 )
@@ -725,59 +731,44 @@ var sharedFluxVars = {
 
 // Per-app vars — prefixed with uppercase app name
 // Pattern: {APPNAME}_{VARNAME}. Add entries here for each app.
-var helloOrleonsFluxVars = length(appFluxVars) > 0 && appFluxVars[0].name == 'helloorleons' ? {
-  HELLOORLEONS_NAMESPACE: appFluxVars[0].namespace
-  HELLOORLEONS_SA_NAME: appFluxVars[0].name
-  HELLOORLEONS_IDENTITY_CLIENT_ID: appFluxVars[0].identityClientId
-  HELLOORLEONS_IDENTITY_ID: appFluxVars[0].identityId
-  HELLOORLEONS_COSMOS_DATABASE: appFluxVars[0].cosmosDatabase
-  HELLOORLEONS_COSMOS_CONTAINER: appFluxVars[0].cosmosContainer
+var commonAppFluxVars = reduce(appFluxVars, {}, (vars, app) => union(vars, {
+  '${toUpper(app.name)}_NAMESPACE': app.namespace
+  '${toUpper(app.name)}_SA_NAME': app.name
+  '${toUpper(app.name)}_IDENTITY_CLIENT_ID': app.identityClientId
+  '${toUpper(app.name)}_IDENTITY_ID': app.identityId
+  '${toUpper(app.name)}_COSMOS_DATABASE': app.cosmosDatabase
+  '${toUpper(app.name)}_COSMOS_CONTAINER': app.cosmosContainer
+}))
+
+var helloOrleonsFluxVars = !empty(helloOrleonsApp) ? {
   HELLOORLEONS_ORLEANS_CLUSTER_CONTAINER: stampCosmos.outputs.orleansContainers.helloorleonsCluster
   HELLOORLEONS_DNS_LABEL: helloOrleonsGatewayDnsLabel
   HELLOORLEONS_GATEWAY_HOSTNAME: '${helloOrleonsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
 
-var darkuxFluxVars = length(appFluxVars) > 1 && appFluxVars[1].name == 'darkux' ? {
-  DARKUX_NAMESPACE: appFluxVars[1].namespace
-  DARKUX_SA_NAME: appFluxVars[1].name
-  DARKUX_IDENTITY_CLIENT_ID: appFluxVars[1].identityClientId
-  DARKUX_IDENTITY_ID: appFluxVars[1].identityId
-  DARKUX_COSMOS_DATABASE: appFluxVars[1].cosmosDatabase
-  DARKUX_COSMOS_CONTAINER: appFluxVars[1].cosmosContainer
+var darkuxFluxVars = !empty(darkuxApp) ? {
   DARKUX_DNS_LABEL: darkuxGatewayDnsLabel
   DARKUX_GATEWAY_HOSTNAME: '${darkuxGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
 
-var helloAgentsFluxVars = length(appFluxVars) > 2 && appFluxVars[2].name == 'helloagents' ? {
-  HELLOAGENTS_NAMESPACE: appFluxVars[2].namespace
-  HELLOAGENTS_SA_NAME: appFluxVars[2].name
-  HELLOAGENTS_IDENTITY_CLIENT_ID: appFluxVars[2].identityClientId
-  HELLOAGENTS_IDENTITY_ID: appFluxVars[2].identityId
-  HELLOAGENTS_COSMOS_DATABASE: appFluxVars[2].cosmosDatabase
-  HELLOAGENTS_COSMOS_CONTAINER: appFluxVars[2].cosmosContainer
+var helloAgentsFluxVars = !empty(helloAgentsApp) ? {
   HELLOAGENTS_ORLEANS_CLUSTER_CONTAINER: stampCosmos.outputs.orleansContainers.helloagentsCluster
   HELLOAGENTS_STORAGE_QUEUE_ENDPOINT: helloAgentsStorage.properties.primaryEndpoints.queue
   HELLOAGENTS_DNS_LABEL: helloAgentsGatewayDnsLabel
   HELLOAGENTS_GATEWAY_HOSTNAME: '${helloAgentsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
 
-var graphorleonsFluxVars = length(appFluxVars) > 3 && appFluxVars[3].name == 'graphorleons' ? {
-  GRAPHORLEONS_NAMESPACE: appFluxVars[3].namespace
-  GRAPHORLEONS_SA_NAME: appFluxVars[3].name
-  GRAPHORLEONS_IDENTITY_CLIENT_ID: appFluxVars[3].identityClientId
-  GRAPHORLEONS_IDENTITY_ID: appFluxVars[3].identityId
-  GRAPHORLEONS_COSMOS_DATABASE: appFluxVars[3].cosmosDatabase
-  GRAPHORLEONS_COSMOS_CONTAINER: appFluxVars[3].cosmosContainer
+var graphorleonsFluxVars = !empty(graphOrleonsApp) ? {
   GRAPHORLEONS_ORLEANS_CLUSTER_CONTAINER: stampCosmos.outputs.orleansContainers.graphorleonsCluster
   GRAPHORLEONS_ORLEANS_PUBSUB_CONTAINER: stampCosmos.outputs.orleansContainers.graphorleonsPubsub
-  GRAPHORLEONS_COSMOS_MODELS_CONTAINER: appFluxVars[3].cosmosModelsContainer
-  GRAPHORLEONS_EVENTHUB_ENDPOINT: appFluxVars[3].eventHubEndpoint
+  GRAPHORLEONS_COSMOS_MODELS_CONTAINER: graphOrleonsApp.cosmosModelsContainer
+  GRAPHORLEONS_EVENTHUB_ENDPOINT: graphOrleonsApp.eventHubEndpoint
   GRAPHORLEONS_STORAGE_QUEUE_ENDPOINT: graphOrleonsStorage.properties.primaryEndpoints.queue
   GRAPHORLEONS_DNS_LABEL: graphOrleonsGatewayDnsLabel
   GRAPHORLEONS_GATEWAY_HOSTNAME: '${graphOrleonsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
 
-var fluxSubstitute = union(sharedFluxVars, helloOrleonsFluxVars, darkuxFluxVars, helloAgentsFluxVars, graphorleonsFluxVars)
+var fluxSubstitute = union(sharedFluxVars, commonAppFluxVars, helloOrleonsFluxVars, darkuxFluxVars, helloAgentsFluxVars, graphorleonsFluxVars)
 
 resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2024-04-01-preview' = if (enableFlux) {
   scope: aksCluster

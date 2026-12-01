@@ -211,6 +211,19 @@ For a lower-cost single-region deployment, reduce `regions` to one entry:
 Run `azd up` again after editing. For provisioned/multi-write Cosmos, Premium Front Door,
 and the GitHub Actions/Flux production path, see [ci-cd/](ci-cd/README.md).
 
+### Application catalog
+
+The `apps` parameter in [`infra/main.bicep`](infra/main.bicep) identifies applications by
+unique `name`. Each descriptor supplies its own Cosmos `containers` and the
+`cosmosContainer` name used by its workload; `cosmosModelsContainer` is optional.
+Set `usesOrleansClustering` for apps that need stamp Cosmos clustering access and
+`usesEventHubs` for apps that need Event Hubs sender access. Infrastructure, routing,
+workload identity, and common Flux substitutions are generated per descriptor. An app
+still needs its own workload manifests and any app-specific substitutions.
+
+Run the offline catalog contract checks with `node --test infra/app-catalog.contract.test.cjs`
+(requires the Bicep CLI). Azure what-if and deployment verification are still required.
+
 ### Optional toggles
 
 Set these in [`infra/main.parameters.json`](infra/main.parameters.json):
