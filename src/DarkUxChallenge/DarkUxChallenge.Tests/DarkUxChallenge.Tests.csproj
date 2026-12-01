@@ -17,4 +17,8 @@
     <ProjectReference Include="..\DarkUxChallenge.Api\DarkUxChallenge.Api.csproj" />
     <ProjectReference Include="..\DarkUxChallenge.AppHost\DarkUxChallenge.AppHost.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\request-contracts.json" Link="request-contracts.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

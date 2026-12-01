@@ -1,0 +1,11 @@
+{
+  "level4": {
+    "selectedOptionIds": []
+  },
+  "level5": {
+    "newsletterOptIn": false,
+    "shareDataWithPartners": false,
+    "locationTracking": false,
+    "pushNotifications": false
+  }
+}
