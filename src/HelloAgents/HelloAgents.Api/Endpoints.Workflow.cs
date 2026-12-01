@@ -16,16 +16,14 @@ public static class WorkflowEndpoints
         app.MapPut(Routes.GroupWorkflowTemplate, async (string groupId, SetWorkflowRequest request, IGrainFactory grains) =>
         {
             if (request?.Workflow is null)
-                return Results.BadRequest("Workflow is required.");
-            if (string.IsNullOrWhiteSpace(request.Workflow.Id))
-                return Results.BadRequest("Workflow.Id is required.");
-            if (request.Workflow.Nodes is null || request.Workflow.Nodes.Length == 0)
-                return Results.BadRequest("Workflow must have at least one node.");
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Workflow"] = ["Workflow is required."] });
 
             try
             {
                 var group = grains.GetGrain<IChatGroupGrain>(groupId);
-                await group.SetWorkflowAsync(request.Workflow);
+                var errors = await group.SetWorkflowAsync(request.Workflow);
+                if (errors.Count > 0)
+                    return Results.ValidationProblem(errors);
                 var updated = await group.GetWorkflowAsync();
                 return Results.Ok(updated);
             }

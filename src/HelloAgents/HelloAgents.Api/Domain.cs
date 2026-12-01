@@ -190,7 +190,7 @@ public interface IChatGroupGrain : IGrainWithStringKey
     Task InitializeAsync(string name, string description);
     Task<ChatGroupDetail> GetStateAsync();
     Task DeleteAsync();
-    Task SetWorkflowAsync(WorkflowDefinition workflow);
+    Task<Dictionary<string, string[]>> SetWorkflowAsync(WorkflowDefinition workflow);
     Task<WorkflowDefinition> GetWorkflowAsync();
     [Obsolete("Use RaiseEventAsync instead")]
     Task<string> StartWorkflowAsync(string? input);

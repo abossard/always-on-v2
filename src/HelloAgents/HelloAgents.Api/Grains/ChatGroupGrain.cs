@@ -160,14 +160,18 @@ public sealed class ChatGroupGrain(
         await state.ClearStateAsync();
     }
 
-    public async Task SetWorkflowAsync(WorkflowDefinition workflow)
+    public async Task<Dictionary<string, string[]>> SetWorkflowAsync(WorkflowDefinition workflow)
     {
         if (!state.State.Initialized)
             throw new InvalidOperationException($"Group '{this.GetPrimaryKeyString()}' not initialized.");
         ArgumentNullException.ThrowIfNull(workflow);
+        var errors = WorkflowValidation.Validate(workflow);
+        if (errors.Count > 0)
+            return errors;
         state.State.WorkflowVersion += 1;
         state.State.Workflow = workflow with { Version = state.State.WorkflowVersion };
         await state.WriteStateAsync();
+        return errors;
     }
 
     public Task<WorkflowDefinition> GetWorkflowAsync()
