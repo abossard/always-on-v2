@@ -122,6 +122,11 @@ public static class WorkflowEndpoints
         if (!string.Equals(await wf.GetGroupIdAsync(), groupId, StringComparison.Ordinal))
             return Results.NotFound();
 
+        var group = grains.GetGrain<IChatGroupGrain>(groupId);
+        var executions = await group.GetExecutionsAsync();
+        if (!executions.Active.Any(execution => string.Equals(execution.ExecutionId, execId, StringComparison.Ordinal)))
+            return Results.NotFound();
+
         var hitl = grains.GetGrain<IHitlExecutorGrain>($"{execId}-{nodeId}");
         try
         {

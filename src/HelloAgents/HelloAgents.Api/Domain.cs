@@ -307,6 +307,9 @@ public sealed record WorkflowNodeExecutionRequest
 #pragma warning disable CA2227 // Orleans serialization requires mutable dictionary
     [Id(4)] public Dictionary<string, string?> PredecessorResults { get; init; } = new();
 #pragma warning restore CA2227
+#pragma warning disable CA1819 // Orleans [GenerateSerializer] records require concrete array types
+    [Id(5)] public string[] PredecessorNodeIds { get; init; } = [];
+#pragma warning restore CA1819
 }
 
 [GenerateSerializer]

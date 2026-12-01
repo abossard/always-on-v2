@@ -80,6 +80,17 @@ dotnet run --project HelloAgents.Api
 
 Requires the `AlwaysOn__` Cosmos and storage settings supplied by Aspire or deployment configuration. Missing required Orleans settings fail startup; there is no in-memory storage fallback.
 
+### HITL responses
+
+HITL cards carry their execution and node identity. Submit responses to
+`POST /api/groups/{groupId}/executions/{executionId}/hitl/{nodeId}`.
+The older `/api/groups/{groupId}/workflow/execution/hitl/{nodeId}` route is a
+compatibility alias and rejects requests when more than one execution is active.
+
+HITL messages persisted before execution metadata was introduced remain visible
+as text but cannot safely be rendered as cards. Pending runs can still be
+answered through the execution-scoped API using their execution and node IDs.
+
 ## Testing
 
 ### Backend Tests (TUnit)

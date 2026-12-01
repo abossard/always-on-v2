@@ -21,10 +21,10 @@ public abstract class WorkflowTests(HttpClient client)
             Name = "HITL ownership",
             Nodes =
             [
-                new WorkflowNode { Id = "tool", Type = "tool", ToolName = "calculator", Config = new() { ["input"] = "2+2" } },
+                new WorkflowNode { Id = "__input__", Type = "tool", ToolName = "calculator", Config = new() { ["input"] = "2+2" } },
                 new WorkflowNode { Id = "review", Type = "hitl", Config = new() { ["prompt"] = "Review" } },
             ],
-            Edges = [new WorkflowEdge { FromNodeId = "tool", ToNodeId = "review" }]
+            Edges = [new WorkflowEdge { FromNodeId = "__input__", ToNodeId = "review" }]
         };
         (await _api.SetWorkflow(group.Id, workflow)).EnsureSuccessStatusCode();
 
@@ -46,7 +46,7 @@ public abstract class WorkflowTests(HttpClient client)
         var messages = (await _api.GetGroup(group.Id)).Messages.Where(m => m.Hitl is not null).ToArray();
         await Assert.That(messages.Single(m => m.Hitl!.ExecutionId == first).GroupId).IsEqualTo(group.Id);
         await Assert.That(messages.Single(m => m.Hitl!.ExecutionId == first).Hitl!.NodeId).IsEqualTo("review");
-        await Assert.That(messages.Single(m => m.Hitl!.ExecutionId == first).Hitl!.PredecessorNodeIds).Contains("tool");
+        await Assert.That(messages.Single(m => m.Hitl!.ExecutionId == first).Hitl!.PredecessorNodeIds).Contains("__input__");
 
         var wrongRead = await client.GetAsync(new Uri(Routes.GroupExecutionDetail(other.Id, first), UriKind.Relative), cancellationToken);
         await Assert.That(wrongRead.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
@@ -70,6 +70,13 @@ public abstract class WorkflowTests(HttpClient client)
             .Eventually(assert => assert.IsEqualTo(1), timeout: TimeSpan.FromSeconds(30));
         var legacy = await _api.SubmitHitlResponse(group.Id, "review", "second");
         await Assert.That(legacy.StatusCode).IsEqualTo(HttpStatusCode.OK);
+
+        var third = await StartAsync();
+        await Assert.That(async () => (await _api.GetGroup(group.Id)).Messages.Any(m => m.Hitl?.ExecutionId == third))
+            .Eventually(assert => assert.IsTrue(), timeout: TimeSpan.FromSeconds(30));
+        await _api.DeleteGroup(group.Id);
+        var deletedSubmit = await client.PostAsJsonAsync($"/api/groups/{group.Id}/executions/{third}/hitl/review", new HitlResponseRequest("deleted"), cancellationToken);
+        await Assert.That(deletedSubmit.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
     }
 
     [Test]

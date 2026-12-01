@@ -592,8 +592,8 @@ test.describe('Workflow-first: execution history endpoint', () => {
 //       data-test-id="hitl-chat-card-prompt"   (shows the configured prompt)
 //       data-test-id="hitl-chat-card-input"    (text input)
 //       data-test-id="hitl-chat-card-submit"   (submit button)
-//   - Submitting the card must POST to the existing
-//     /api/groups/{id}/workflow/execution/hitl/{nodeId} endpoint and
+//   - Submitting the card must POST to the execution-scoped
+//     /api/groups/{id}/executions/{executionId}/hitl/{nodeId} endpoint and
 //     transition the node to 'done'.
 
 test.describe('Workflow-first: HITL prompt cards in chat', () => {
@@ -760,8 +760,7 @@ test.describe('Workflow-first: HITL prompt cards in chat', () => {
     await waitForApp(page);
     await page.getByText(groupName).click();
 
-    // REQUIRES IMPLEMENTATION: submitting the inline card must call the
-    // existing HITL submit endpoint and transition the node to 'done'.
+    // Submitting the inline card transitions the node to 'done'.
     const card = page.locator('[data-test-id="hitl-chat-card"]').first();
     await expect(card).toBeVisible({ timeout: 30_000 });
 

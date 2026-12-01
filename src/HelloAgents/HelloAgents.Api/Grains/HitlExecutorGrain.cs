@@ -101,8 +101,7 @@ public sealed class HitlExecutorGrain(
             SenderType.System,
             content,
             DateTimeOffset.UtcNow,
-            Hitl: new HitlPrompt(request.ExecutionId, request.NodeId, prompt,
-                [.. request.PredecessorResults.Keys.Where(id => id != "__input__")])));
+            Hitl: new HitlPrompt(request.ExecutionId, request.NodeId, prompt, request.PredecessorNodeIds)));
     }
 
     private static string Truncate(string? s, int max)
