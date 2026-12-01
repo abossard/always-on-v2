@@ -120,7 +120,7 @@ public static class EventEndpoints
 
             var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
             var ct = ctx.RequestAborted;
-            var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait });
+            var buffer = new TenantStreamBuffer(ctx.Abort);
 
             // Subscribe before reading the initial state so updates are buffered during the snapshot.
             StreamSubscriptionHandle<TenantStreamEvent>? handle = null;
@@ -147,9 +147,7 @@ public static class EventEndpoints
                                 .OrderBy(p => p.Name).ToList()
                         }, jsonOpts);
                     }
-                    if (!channel.Writer.TryWrite($"event: {eventType}\ndata: {data}\n\n")
-                        && channel.Writer.TryComplete())
-                        ctx.Abort();
+                    buffer.Write($"event: {eventType}\ndata: {data}\n\n");
                     return Task.CompletedTask;
                 });
             }
@@ -192,11 +190,12 @@ public static class EventEndpoints
                 await WriteSseEvent(ctx.Response, "origin", Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES") ?? "localhost", ct);
                 await WriteSseEvent(ctx.Response, "ready", "{}", ct);
 
-                await foreach (var message in channel.Reader.ReadAllAsync(ct))
+                await foreach (var message in buffer.Reader.ReadAllAsync(ct))
                 {
                     await ctx.Response.WriteAsync(message, ct);
                     await ctx.Response.Body.FlushAsync(ct);
                 }
+
             }
             catch (OperationCanceledException) { /* client disconnected */ }
             finally
@@ -213,5 +212,19 @@ public static class EventEndpoints
     {
         await response.WriteAsync($"event: {eventType}\ndata: {data}\n\n", ct);
         await response.Body.FlushAsync(ct);
+    }
+}
+
+internal sealed class TenantStreamBuffer(Action abort)
+{
+    readonly Channel<string> _channel = Channel.CreateBounded<string>(
+        new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait });
+
+    public ChannelReader<string> Reader => _channel.Reader;
+
+    public void Write(string message)
+    {
+        if (!_channel.Writer.TryWrite(message) && _channel.Writer.TryComplete())
+            abort();
     }
 }
