@@ -80,6 +80,13 @@ dotnet run --project HelloAgents.Api
 
 Requires the `AlwaysOn__` Cosmos and storage settings supplied by Aspire or deployment configuration. Missing required Orleans settings fail startup; there is no in-memory storage fallback.
 
+Workflow definitions must have unique node IDs and form a DAG with valid edge endpoints.
+Supported node types are `agent`, `tool`, `hitl`, and `broadcast`; agent and tool
+nodes require an agent ID and tool name respectively. Edge conditions are not yet
+supported and must be omitted or empty. Triggers may be empty or `user-message`,
+and concurrency may be omitted, `serial`, or `parallel`. Invalid definitions return
+field-level validation errors and are not saved.
+
 ## Testing
 
 ### Backend Tests (TUnit)
