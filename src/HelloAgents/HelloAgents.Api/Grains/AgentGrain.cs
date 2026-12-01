@@ -177,12 +177,14 @@ public sealed class AgentGrain(
     /// <summary>Processes LLM results from intent grains on the agent stream.</summary>
     private async Task OnIntentCompleted(IntentResult result, StreamSequenceToken? token)
     {
-        // Only clear pending tracking on final (non-partial) results
-        if (!result.IsPartial
-            && _pendingIntents.TryGetValue(result.GroupId, out var pendingId)
-            && pendingId == result.IntentId)
+        if (result.IntentType == IntentType.Response)
         {
-            _pendingIntents.Remove(result.GroupId);
+            if (!_pendingIntents.TryGetValue(result.GroupId, out var pendingId)
+                || pendingId != result.IntentId)
+                return;
+
+            if (!result.IsPartial)
+                _pendingIntents.Remove(result.GroupId);
         }
 
         if (result.IsPartial)
