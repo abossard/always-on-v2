@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { buildAllPlatformsModelBicep, buildAppModelBicep, buildPlatformModelBicep } from './builder';
 import * as signals from './signals';
 
@@ -8,6 +10,61 @@ type TestCase = {
 };
 
 const testCases: TestCase[] = [
+  {
+    name: 'declares capability-driven app permissions and per-stamp bindings',
+    run: () => {
+      const main = readFileSync(join(__dirname, '../../infra/main.bicep'), 'utf8');
+      const stamp = readFileSync(join(__dirname, '../../infra/stamp.bicep'), 'utf8');
+      const catalog = main.match(/param apps array = \[([\s\S]*?)\n\]/)?.[1];
+      assert.ok(catalog);
+      const entries = [...catalog.matchAll(/\{([^{}]*)\}/g)].map(match => match[1]);
+      const capabilities = entries.map(entry => ({
+        name: entry.match(/name: '([^']+)'/)?.[1],
+        ai: /usesAI: true/.test(entry),
+        queues: /usesQueues: true/.test(entry),
+        events: /usesEventHubs: true/.test(entry),
+        orleans: /usesOrleans: true/.test(entry),
+      }));
+      assert.deepEqual(capabilities, [
+        { name: 'helloorleons', ai: false, queues: false, events: false, orleans: true },
+        { name: 'darkux', ai: false, queues: false, events: false, orleans: false },
+        { name: 'helloagents', ai: true, queues: true, events: false, orleans: true },
+        { name: 'graphorleons', ai: false, queues: true, events: true, orleans: true },
+      ]);
+      for (let i = 0; i < entries.length; i++) {
+        assert.match(entries[i], /usesOrleans: (true|false)/);
+        assert.ok(main.includes(`{ usesAI: apps[${i}].?usesAI ?? false, principalId: appInfra[${i}].outputs.identityPrincipalId }`));
+        assert.ok(main.includes(`usesQueues: apps[${i}].?usesQueues ?? false`));
+        assert.ok(main.includes(`usesOrleans: apps[${i}].?usesOrleans ?? false`));
+      }
+      assert.match(main, /app => app\.usesAI\), app => app\.principalId/);
+      assert.match(main, /empty\(ciServicePrincipalId\) \? \[\] : \[ciServicePrincipalId\]/);
+      assert.match(main, /eventHubsNamespaceName: app\.\?usesEventHubs \?\? false/);
+      assert.match(main, /storageAccountId: app\.\?usesQueues \?\? false \? resourceId\(stampRgName\(baseName, stamp\.regionKey, stamp\.stampKey\), 'Microsoft\.Storage\/storageAccounts', appQueueStorageName\(baseName, stamp\.regionKey, stamp\.stampKey, app\.name\)\)/);
+      assert.match(main, /stampCosmosAccountId: app\.\?usesOrleans \?\? false \? stampLookup\[j\]\.outputs\.stampCosmosAccountId/);
+      assert.match(stamp, /filter\(appFluxVars, app => app\.\?usesQueues \?\? false\)/);
+      assert.match(stamp, /filter\(appFluxVars, app => app\.\?usesOrleans \?\? false\)/);
+      assert.match(stamp, /scope: queueStorage\[i\]/);
+      assert.match(stamp, /principalId: app\.identityPrincipalId/);
+      assert.match(stamp, /targetResourceId: queueStorage\[i\]\.id/);
+      assert.doesNotMatch(stamp, /queueStorage\[indexOf/);
+      assert.match(stamp, /dependsOn: \[queueStorage\]/);
+      for (const appName of ['helloagents', 'graphorleons']) {
+        assert.ok(stamp.includes(`appQueueStorageName(baseName, regionKey, stampKey, '${appName}')}.queue.\${environment().suffixes.storage}/`));
+      }
+    },
+  },
+  {
+    name: 'binds queue and Orleans dependencies to each declaring app stamp',
+    run: () => {
+      const app = buildAppModelBicep();
+      const platform = buildPlatformModelBicep();
+      assert.match(app, /resource queuesStampLeaf[\s\S]*?for \(stamp, i\) in stamps: if \(usesQueues\)[\s\S]*?azureResourceId: stamp\.storageAccountId/);
+      assert.match(app, /resource rel_queues_leaf[\s\S]*?for \(stamp, i\) in stamps: if \(usesQueues\)[\s\S]*?childEntityName: queuesStampLeaf\[i\]\.name/);
+      assert.match(app, /resource orleansStampLeaf[\s\S]*?for \(stamp, i\) in stamps: if \(usesOrleans\)[\s\S]*?azureResourceId: stamp\.stampCosmosAccountId[\s\S]*?azureMonitorWorkspaceResourceId: stamp\.amwResourceId/);
+      assert.doesNotMatch(platform, /stampCosmosAccountId|eStampCosmos/);
+    },
+  },
   {
     name: 'uses stable CloudHealth API version in all generated modules',
     run: () => {
@@ -91,15 +148,15 @@ const testCases: TestCase[] = [
     },
   },
   {
-    name: 'groups platform leaves under Networking, Compute, and Persistancy user flows',
+    name: 'groups platform leaves under Networking and Compute user flows',
     run: () => {
       const platform = buildPlatformModelBicep();
 
-      for (const flowSeed of ['system-flow-networking', 'system-flow-compute', 'system-flow-persistancy']) {
+      for (const flowSeed of ['system-flow-networking', 'system-flow-compute']) {
         assert.match(platform, new RegExp(`guid\\(name, '${flowSeed}'\\)`));
       }
 
-      for (const flowSymbol of ['eFlowNetworking', 'eFlowCompute', 'eFlowPersistancy']) {
+      for (const flowSymbol of ['eFlowNetworking', 'eFlowCompute']) {
         assert.match(platform, new RegExp(`resource ${flowSymbol} 'Microsoft\\.CloudHealth/healthmodels/entities@2026-11-01'`));
       }
 
@@ -113,7 +170,6 @@ const testCases: TestCase[] = [
         ['eFlowCompute', 'eNodes'],
         ['eFlowCompute', 'eControlPlane'],
         ['eFlowCompute', 'eLifecycle'],
-        ['eFlowPersistancy', 'eStampCosmos'],
       ];
 
       for (const [parent, child] of flowMemberships) {

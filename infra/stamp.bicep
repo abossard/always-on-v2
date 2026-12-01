@@ -108,8 +108,7 @@ param aiHubId string = ''
 import {
   aksClusterName
   gatewayDnsLabel
-  helloAgentsStorageName
-  graphOrleonsStorageName
+  appQueueStorageName
 } from 'naming.bicep'
 
 // ============================================================================
@@ -435,13 +434,13 @@ resource fluxExtension 'Microsoft.KubernetesConfiguration/extensions@2023-05-01'
 }
 
 // ============================================================================
-// HelloAgents Storage Account (Orleans Queue Streams — per-stamp)
+// Per-app Storage Accounts (Orleans Queue Streams — per-stamp)
 // ============================================================================
 
-// Storage names must be ≤24 chars, lowercase, no hyphens.
-// Use regionKey prefix (3 chars) + stampKey (3 chars) to ensure uniqueness across stamps.
-resource helloAgentsStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
-  name: helloAgentsStorageName(baseName, regionKey, stampKey)
+var queueApps = filter(appFluxVars, app => app.?usesQueues ?? false)
+
+resource queueStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = [for app in queueApps: {
+  name: appQueueStorageName(baseName, regionKey, stampKey, app.name)
   location: location
   kind: 'StorageV2'
   sku: { name: 'Standard_LRS' }
@@ -453,66 +452,26 @@ resource helloAgentsStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     minimumTlsVersion: 'TLS1_2'
     supportsHttpsTrafficOnly: true
   }
-}
+}]
 
-// RBAC — Storage Queue Data Contributor for HelloAgents identity
-
-var helloAgentsIdentityId = length(appFluxVars) > 2 && appFluxVars[2].name == 'helloagents' ? appFluxVars[2].identityId : ''
-
-resource helloAgentsStorageQueueRbac 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(helloAgentsIdentityId)) {
-  name: guid(helloAgentsStorage.id, helloAgentsIdentityId, roles.storageQueueDataContributor)
-  scope: helloAgentsStorage
+resource queueStorageRbac 'Microsoft.Authorization/roleAssignments@2022-04-01' = [for (app, i) in queueApps: {
+  name: guid(queueStorage[i].id, app.identityId, roles.storageQueueDataContributor)
+  scope: queueStorage[i]
   properties: {
-    principalId: length(appFluxVars) > 2 ? appFluxVars[2].identityPrincipalId : ''
+    principalId: app.identityPrincipalId
     roleDefinitionId: subscriptionResourceId(
       'Microsoft.Authorization/roleDefinitions',
       roles.storageQueueDataContributor
     )
     principalType: 'ServicePrincipal'
   }
-}
-
-// ============================================================================
-// GraphOrleons Storage Account (Azure Queue Storage for Orleans Streams)
-// ============================================================================
-
-resource graphOrleonsStorage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
-  name: graphOrleonsStorageName(baseName, regionKey, stampKey)
-  location: location
-  kind: 'StorageV2'
-  sku: { name: 'Standard_LRS' }
-  properties: {
-    accessTier: 'Hot'
-    allowBlobPublicAccess: false
-    publicNetworkAccess: enablePrivateEndpoints ? 'Disabled' : 'Enabled'
-    networkAcls: enablePrivateEndpoints ? { defaultAction: 'Deny', bypass: 'AzureServices' } : null
-    minimumTlsVersion: 'TLS1_2'
-    supportsHttpsTrafficOnly: true
-  }
-}
-
-// RBAC — Storage Queue Data Contributor for GraphOrleons identity
-
-var graphOrleonsIdentityId = length(appFluxVars) > 3 && appFluxVars[3].name == 'graphorleons' ? appFluxVars[3].identityId : ''
-
-resource graphOrleonsStorageQueueRbac 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(graphOrleonsIdentityId)) {
-  name: guid(graphOrleonsStorage.id, graphOrleonsIdentityId, roles.storageQueueDataContributor)
-  scope: graphOrleonsStorage
-  properties: {
-    principalId: length(appFluxVars) > 3 ? appFluxVars[3].identityPrincipalId : ''
-    roleDefinitionId: subscriptionResourceId(
-      'Microsoft.Authorization/roleDefinitions',
-      roles.storageQueueDataContributor
-    )
-    principalType: 'ServicePrincipal'
-  }
-}
+}]
 // ============================================================================
 // Stamp-Level Cosmos DB for Orleans Clustering
 // ============================================================================
 
 var orleansPrincipalIds = filter(
-  map(appFluxVars, app => {
+  map(filter(appFluxVars, app => app.?usesOrleans ?? false), app => {
     name: app.name
     principalId: app.?identityPrincipalId ?? ''
   }),
@@ -550,29 +509,17 @@ module peStampCosmos 'modules/private-endpoint.bicep' = if (enablePrivateEndpoin
   }
 }
 
-module peHelloAgentsQueue 'modules/private-endpoint.bicep' = if (enablePrivateEndpoints) {
-  name: 'pe-ha-queue-${stampName}'
+module peQueue 'modules/private-endpoint.bicep' = [for (app, i) in queueApps: if (enablePrivateEndpoints) {
+  name: 'pe-${app.name == 'helloagents' ? 'ha' : app.name == 'graphorleons' ? 'go' : app.name}-queue-${stampName}'
   params: {
-    name: 'pe-ha-queue-${stampName}'
+    name: 'pe-${app.name == 'helloagents' ? 'ha' : app.name == 'graphorleons' ? 'go' : app.name}-queue-${stampName}'
     location: location
     subnetId: stampNetwork!.outputs.peSubnetId
-    targetResourceId: helloAgentsStorage.id
+    targetResourceId: queueStorage[i].id
     groupIds: [ 'queue' ]
     privateDnsZoneIds: [ stampNetwork!.outputs.zoneIds.queue ]
   }
-}
-
-module peGraphOrleonsQueue 'modules/private-endpoint.bicep' = if (enablePrivateEndpoints) {
-  name: 'pe-go-queue-${stampName}'
-  params: {
-    name: 'pe-go-queue-${stampName}'
-    location: location
-    subnetId: stampNetwork!.outputs.peSubnetId
-    targetResourceId: graphOrleonsStorage.id
-    groupIds: [ 'queue' ]
-    privateDnsZoneIds: [ stampNetwork!.outputs.zoneIds.queue ]
-  }
-}
+}]
 
 module peGlobalCosmos 'modules/private-endpoint.bicep' = if (enablePrivateEndpoints) {
   name: 'pe-global-cosmos-${stampName}'
@@ -756,7 +703,7 @@ var helloAgentsFluxVars = length(appFluxVars) > 2 && appFluxVars[2].name == 'hel
   HELLOAGENTS_COSMOS_DATABASE: appFluxVars[2].cosmosDatabase
   HELLOAGENTS_COSMOS_CONTAINER: appFluxVars[2].cosmosContainer
   HELLOAGENTS_ORLEANS_CLUSTER_CONTAINER: stampCosmos.outputs.orleansContainers.helloagentsCluster
-  HELLOAGENTS_STORAGE_QUEUE_ENDPOINT: helloAgentsStorage.properties.primaryEndpoints.queue
+  HELLOAGENTS_STORAGE_QUEUE_ENDPOINT: appFluxVars[2].?usesQueues ?? false ? 'https://${appQueueStorageName(baseName, regionKey, stampKey, 'helloagents')}.queue.${environment().suffixes.storage}/' : ''
   HELLOAGENTS_DNS_LABEL: helloAgentsGatewayDnsLabel
   HELLOAGENTS_GATEWAY_HOSTNAME: '${helloAgentsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
@@ -772,7 +719,7 @@ var graphorleonsFluxVars = length(appFluxVars) > 3 && appFluxVars[3].name == 'gr
   GRAPHORLEONS_ORLEANS_PUBSUB_CONTAINER: stampCosmos.outputs.orleansContainers.graphorleonsPubsub
   GRAPHORLEONS_COSMOS_MODELS_CONTAINER: appFluxVars[3].cosmosModelsContainer
   GRAPHORLEONS_EVENTHUB_ENDPOINT: appFluxVars[3].eventHubEndpoint
-  GRAPHORLEONS_STORAGE_QUEUE_ENDPOINT: graphOrleonsStorage.properties.primaryEndpoints.queue
+  GRAPHORLEONS_STORAGE_QUEUE_ENDPOINT: appFluxVars[3].?usesQueues ?? false ? 'https://${appQueueStorageName(baseName, regionKey, stampKey, 'graphorleons')}.queue.${environment().suffixes.storage}/' : ''
   GRAPHORLEONS_DNS_LABEL: graphOrleonsGatewayDnsLabel
   GRAPHORLEONS_GATEWAY_HOSTNAME: '${graphOrleonsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
@@ -782,6 +729,7 @@ var fluxSubstitute = union(sharedFluxVars, helloOrleonsFluxVars, darkuxFluxVars,
 resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2024-04-01-preview' = if (enableFlux) {
   scope: aksCluster
   name: 'cluster-config'
+  dependsOn: [queueStorage]
   properties: {
     scope: 'cluster'
     namespace: 'flux-system'
@@ -831,5 +779,5 @@ output stampName string = stampName
 output gatewayHostname string = 'app-${stampName}.${gatewayHostnameSuffix}'
 output fluxSubstituteVars object = fluxSubstitute
 output fluxSshPublicKey string = enableFlux ? fluxConfig!.properties.repositoryPublicKey : ''
-output helloAgentsStorageId string = helloAgentsStorage.id
+output helloAgentsStorageId string = contains(map(queueApps, app => app.name), 'helloagents') ? resourceId('Microsoft.Storage/storageAccounts', appQueueStorageName(baseName, regionKey, stampKey, 'helloagents')) : ''
 output stampCosmosAccountId string = stampCosmos.outputs.cosmosId

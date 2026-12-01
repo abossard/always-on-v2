@@ -33,6 +33,10 @@ func graphOrleonsStorageName(baseName string, regionKey string, stampKey string)
   take(replace('stgo${take(baseName, 10)}${take(regionKey, 3)}${stampKey}', '-', ''), 24)
 
 @export()
+func appQueueStorageName(baseName string, regionKey string, stampKey string, appName string) string =>
+  appName == 'helloagents' ? helloAgentsStorageName(baseName, regionKey, stampKey) : appName == 'graphorleons' ? graphOrleonsStorageName(baseName, regionKey, stampKey) : 'st${uniqueString(baseName, regionKey, stampKey, appName)}'
+
+@export()
 func certManagerIdentityName(baseName string, regionKey string) string =>
   'id-certmanager-${baseName}-${regionKey}'
 

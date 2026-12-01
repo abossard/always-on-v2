@@ -27,9 +27,6 @@ param aksClusterId string
 @description('Azure Monitor Workspace (Prometheus) resource ID')
 param amwResourceId string
 
-@description('Stamp-local Orleans Cosmos account resource ID')
-param stampCosmosAccountId string
-
 @description('Root SLO target (percent healthy)')
 param healthObjective int = 99
 
@@ -77,7 +74,7 @@ resource root 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
   properties: {
     displayName: displayName
     canvasPosition: {
-      x: json('1250')
+      x: json('687.5')
       y: json('0')
     }
     icon: {
@@ -910,86 +907,6 @@ resource def_certs_notready 'Microsoft.CloudHealth/healthmodels/signaldefinition
   }
 }
 
-#disable-next-line BCP081
-resource def_scosmos_avail 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = {
-  parent: hm
-  name: guid(name, 'def-scosmos-avail')
-  properties: {
-    signalKind: 'AzureResourceMetric'
-    displayName: 'Cosmos Availability'
-    refreshInterval: 'PT1M'
-    dataUnit: 'Percent'
-    evaluationRules: {
-      degradedRule: {
-        operator: 'LessThan'
-        threshold: json('100')
-      }
-      unhealthyRule: {
-        operator: 'LessThan'
-        threshold: json('95')
-      }
-    }
-    metricNamespace: 'microsoft.documentdb/databaseaccounts'
-    metricName: 'ServiceAvailability'
-    timeGrain: 'PT1H'
-    aggregationType: 'Average'
-  }
-}
-
-#disable-next-line BCP081
-resource def_scosmos_clienterr 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = {
-  parent: hm
-  name: guid(name, 'def-scosmos-clienterr')
-  properties: {
-    signalKind: 'AzureResourceMetric'
-    displayName: 'Cosmos Client Errors'
-    refreshInterval: 'PT1M'
-    dataUnit: 'Count'
-    evaluationRules: {
-      degradedRule: {
-        operator: 'GreaterThan'
-        threshold: json('10')
-      }
-      unhealthyRule: {
-        operator: 'GreaterThan'
-        threshold: json('100')
-      }
-    }
-    metricNamespace: 'microsoft.documentdb/databaseaccounts'
-    metricName: 'TotalRequests'
-    timeGrain: 'PT1M'
-    aggregationType: 'Count'
-    dimensionFilter: 'Status eq \'ClientOtherError\''
-  }
-}
-
-#disable-next-line BCP081
-resource def_scosmos_throttled 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = {
-  parent: hm
-  name: guid(name, 'def-scosmos-throttled')
-  properties: {
-    signalKind: 'AzureResourceMetric'
-    displayName: 'Cosmos Throttled (429)'
-    refreshInterval: 'PT1M'
-    dataUnit: 'Count'
-    evaluationRules: {
-      degradedRule: {
-        operator: 'GreaterThan'
-        threshold: json('100')
-      }
-      unhealthyRule: {
-        operator: 'GreaterThan'
-        threshold: json('400')
-      }
-    }
-    metricNamespace: 'microsoft.documentdb/databaseaccounts'
-    metricName: 'TotalRequests'
-    timeGrain: 'PT5M'
-    aggregationType: 'Count'
-    dimensionFilter: 'StatusCode eq \'429\''
-  }
-}
-
 // ─── System Flows ────────────────────────────────────────────────────
 
 #disable-next-line BCP081
@@ -1055,39 +972,6 @@ resource rel_flow_compute 'Microsoft.CloudHealth/healthmodels/relationships@2026
   properties: {
     parentEntityName: root.name
     childEntityName: eFlowCompute.name
-  }
-}
-
-#disable-next-line BCP081
-resource eFlowPersistancy 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
-  parent: hm
-  name: guid(name, 'system-flow-persistancy')
-  properties: {
-    displayName: 'Persistancy'
-    canvasPosition: {
-      x: json('2250')
-      y: json('193')
-    }
-    icon: {
-      iconName: 'UserFlow'
-    }
-    impact: 'Standard'
-    tags: {}
-    signalGroups: {
-      dependencies: {
-        aggregationType: 'WorstOf'
-      }
-    }
-  }
-}
-
-#disable-next-line BCP081
-resource rel_flow_persistancy 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = {
-  parent: hm
-  name: guid(name, root.name, eFlowPersistancy.name)
-  properties: {
-    parentEntityName: root.name
-    childEntityName: eFlowPersistancy.name
   }
 }
 
@@ -1618,60 +1502,6 @@ resource rel_eCerts 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01
   properties: {
     parentEntityName: eFlowNetworking.name
     childEntityName: eCerts.name
-  }
-}
-
-#disable-next-line BCP081
-resource eStampCosmos 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = {
-  parent: hm
-  name: guid(name, 'orleans-cosmos')
-  properties: {
-    displayName: 'Orleans Cosmos'
-    canvasPosition: {
-      x: json('2250')
-      y: json('386')
-    }
-    icon: {
-      iconName: 'AzureCosmosDb'
-    }
-    impact: 'Standard'
-    tags: {}
-    signalGroups: {
-      azureResource: {
-        authenticationSetting: auth.name
-        azureResourceId: stampCosmosAccountId
-        signals: [
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'scosmos-avail')
-            signalDefinitionName: def_scosmos_avail.name
-            refreshInterval: 'PT1M'
-          }
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'scosmos-clienterr')
-            signalDefinitionName: def_scosmos_clienterr.name
-            refreshInterval: 'PT1M'
-          }
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'scosmos-throttled')
-            signalDefinitionName: def_scosmos_throttled.name
-            refreshInterval: 'PT1M'
-          }
-        ]
-      }
-    }
-  }
-}
-
-#disable-next-line BCP081
-resource rel_eStampCosmos 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = {
-  parent: hm
-  name: guid(name, eFlowPersistancy.name, eStampCosmos.name)
-  properties: {
-    parentEntityName: eFlowPersistancy.name
-    childEntityName: eStampCosmos.name
   }
 }
 

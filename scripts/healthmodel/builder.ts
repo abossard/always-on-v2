@@ -572,6 +572,8 @@ type stampInput = {
   @maxLength(257)
   originHostname: string
   platformModelId: string
+  storageAccountId: string
+  stampCosmosAccountId: string
 }`);
 
   blocks.push(section('Parameters'));
@@ -585,7 +587,7 @@ type stampInput = {
     param({ name: 'frontDoorProfileId', type: 'string', description: 'Front Door profile resource ID (user latency)' }),
     param({ name: 'cosmosAccountId', type: 'string', description: 'Cosmos DB account resource ID for the app database entity' }),
     param({ name: 'healthObjective', type: 'int', description: 'Root SLO target (percent healthy)', defaultValue: '99' }),
-    param({ name: 'stamps', type: 'stampInput[]', description: 'Stamps: [{key, amwResourceId, originHostname, platformModelId}]' }),
+    param({ name: 'stamps', type: 'stampInput[]', description: 'Stamps: [{key, amwResourceId, originHostname, platformModelId, storageAccountId, stampCosmosAccountId}]' }),
   ];
   const optionalParams = appGroups.flatMap(deriveParams);
   const uniqueParams = [...new Map(optionalParams.map(p => [p.match(/param (\w+)/)?.[1] ?? p, p])).values()];
@@ -889,7 +891,6 @@ export function buildPlatformModelBicep(): string {
     param({ name: 'identityId', type: 'string', description: 'User-assigned managed identity resource ID' }),
     param({ name: 'aksClusterId', type: 'string', description: 'AKS cluster resource ID' }),
     param({ name: 'amwResourceId', type: 'string', description: 'Azure Monitor Workspace (Prometheus) resource ID' }),
-    param({ name: 'stampCosmosAccountId', type: 'string', description: 'Stamp-local Orleans Cosmos account resource ID' }),
     param({ name: 'healthObjective', type: 'int', description: 'Root SLO target (percent healthy)', defaultValue: '99' }),
   ));
 
@@ -897,7 +898,6 @@ export function buildPlatformModelBicep(): string {
     { id: 'root', parentId: null, order: 0 },
     { id: 'flow-networking', parentId: 'root', order: 0 },
     { id: 'flow-compute', parentId: 'root', order: 1 },
-    { id: 'flow-persistancy', parentId: 'root', order: 2 },
     { id: 'networking', parentId: 'flow-networking', order: 0 },
     { id: 'certificates', parentId: 'flow-networking', order: 1 },
     { id: 'node-capacity', parentId: 'flow-compute', order: 0 },
@@ -907,7 +907,6 @@ export function buildPlatformModelBicep(): string {
     { id: 'nodes', parentId: 'flow-compute', order: 4 },
     { id: 'control-plane', parentId: 'flow-compute', order: 5 },
     { id: 'lifecycle', parentId: 'flow-compute', order: 6 },
-    { id: 'orleans-cosmos', parentId: 'flow-persistancy', order: 0 },
   ]);
 
   emitScaffolding(blocks, { tags: { healthModel: 'platform' } });
@@ -950,9 +949,6 @@ export function buildPlatformModelBicep(): string {
   reg.register('life-spotready', signals.spotNodeReadyRatio());
   reg.register('life-stale', signals.nodesStale());
   reg.register('certs-notready', signals.certsNotReady());
-  reg.register('scosmos-avail', signals.cosmosAvailability());
-  reg.register('scosmos-clienterr', signals.cosmosClientErrors());
-  reg.register('scosmos-throttled', signals.cosmosThrottled());
   blocks.push(...reg.emit());
 
   blocks.push(section('System Flows'));
@@ -994,25 +990,6 @@ export function buildPlatformModelBicep(): string {
   }));
   blocks.push(emitRelationship({ symbolic: 'rel_flow_compute', parentExpr: 'root.name', childExpr: 'eFlowCompute.name' }));
 
-  blocks.push(resource({
-    symbolic: 'eFlowPersistancy',
-    type: 'Microsoft.CloudHealth/healthmodels/entities',
-    apiVersion: API_VERSION,
-    body: {
-      parent: raw('hm'),
-      name: guid('name', "'system-flow-persistancy'"),
-      properties: {
-        displayName: 'Persistancy',
-        canvasPosition: { x: jsonNum(platformPositions['flow-persistancy'].x), y: jsonNum(platformPositions['flow-persistancy'].y) },
-        icon: { iconName: 'UserFlow' },
-        impact: 'Standard',
-        tags: {},
-        signalGroups: { dependencies: { aggregationType: 'WorstOf' } },
-      },
-    },
-  }));
-  blocks.push(emitRelationship({ symbolic: 'rel_flow_persistancy', parentExpr: 'root.name', childExpr: 'eFlowPersistancy.name' }));
-
   blocks.push(section('System Flow Leaves'));
   flatEntity(blocks, reg, { sym: 'eNodeCapacity', seed: 'node-capacity', displayName: 'Node Capacity', icon: 'AzureVirtualMachine', x: platformPositions['node-capacity'].x, y: platformPositions['node-capacity'].y, parentSym: 'eFlowCompute', group: { kind: 'azureMonitorWorkspace', idExpr: 'amwResourceId', keys: ['nodes-ready', 'nodes-notready'] } });
   flatEntity(blocks, reg, { sym: 'eNodePressure', seed: 'node-pressure', displayName: 'Node Pressure', icon: 'AzureVirtualMachine', x: platformPositions['node-pressure'].x, y: platformPositions['node-pressure'].y, parentSym: 'eFlowCompute', group: { kind: 'azureMonitorWorkspace', idExpr: 'amwResourceId', keys: ['nodes-mempressure', 'nodes-diskpressure', 'nodes-pidpressure'] } });
@@ -1023,7 +1000,6 @@ export function buildPlatformModelBicep(): string {
   flatEntity(blocks, reg, { sym: 'eLifecycle', seed: 'lifecycle', displayName: 'Node Lifecycle', icon: 'AzureVirtualMachine', x: platformPositions.lifecycle.x, y: platformPositions.lifecycle.y, parentSym: 'eFlowCompute', group: { kind: 'azureMonitorWorkspace', idExpr: 'amwResourceId', keys: ['life-churn', 'life-disrupt', 'life-pending', 'life-spotint', 'life-spotready', 'life-stale'] } });
   flatEntity(blocks, reg, { sym: 'eNetworking', seed: 'networking', displayName: 'Networking', icon: 'Resource', x: platformPositions.networking.x, y: platformPositions.networking.y, parentSym: 'eFlowNetworking', group: { kind: 'azureMonitorWorkspace', idExpr: 'amwResourceId', keys: ['net-ciliumdns', 'net-ciliumdrops', 'net-ciliumep', 'net-hubbledrops', 'net-hubbletcp'] } });
   flatEntity(blocks, reg, { sym: 'eCerts', seed: 'certificates', displayName: 'Certificates', icon: 'Resource', x: platformPositions.certificates.x, y: platformPositions.certificates.y, parentSym: 'eFlowNetworking', group: { kind: 'azureMonitorWorkspace', idExpr: 'amwResourceId', keys: ['certs-notready'] } });
-  flatEntity(blocks, reg, { sym: 'eStampCosmos', seed: 'orleans-cosmos', displayName: 'Orleans Cosmos', icon: 'AzureCosmosDb', x: platformPositions['orleans-cosmos'].x, y: platformPositions['orleans-cosmos'].y, parentSym: 'eFlowPersistancy', group: { kind: 'azureResource', idExpr: 'stampCosmosAccountId', keys: ['scosmos-avail', 'scosmos-clienterr', 'scosmos-throttled'] } });
 
   blocks.push(section('Outputs'));
   blocks.push(joinBlocks(output('healthModelId', 'string', 'hm.id'), output('healthModelName', 'string', 'hm.name')));

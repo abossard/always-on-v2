@@ -23,11 +23,11 @@ export const optionalGroups: readonly OptionalEntityGroup[] = [
     enableDescription: 'Whether this app uses Azure Storage Queues',
     parentKey: 'root',
     icon: 'AzureStorageQueue',
-    scope: { kind: 'global' },
+    scope: { kind: 'perStamp' },
     bindings: [
       {
         type: 'azureResource',
-        resourceIdExpr: 'storageAccountId',
+        resourceIdExpr: 'stamp.storageAccountId',
         signals: [
           signals.queueAvailability(),
           signals.queueE2ELatency(),
@@ -35,14 +35,7 @@ export const optionalGroups: readonly OptionalEntityGroup[] = [
         ],
       },
     ],
-    params: [
-      {
-        name: 'storageAccountId',
-        type: 'string',
-        description: 'Storage account resource ID (required if usesQueues)',
-        defaultValue: "''",
-      },
-    ],
+    params: [],
   },
 
   // ── AI Services (Cognitive Services / OpenAI) ─────────────────────
@@ -153,6 +146,15 @@ export const optionalGroups: readonly OptionalEntityGroup[] = [
     scope: { kind: 'perStamp' },
     perStampDisplayName: "'${stamp.key} - Orleans'",
     bindings: [
+      {
+        type: 'azureResource',
+        resourceIdExpr: 'stamp.stampCosmosAccountId',
+        signals: [
+          signals.cosmosAvailability(),
+          signals.cosmosClientErrors(),
+          signals.cosmosThrottled(),
+        ],
+      },
       {
         type: 'azureMonitorWorkspace',
         resourceIdExpr: 'stamp.amwResourceId',

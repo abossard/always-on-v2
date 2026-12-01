@@ -1,6 +1,6 @@
 targetScope = 'subscription'
 
-import { originHostname, stampRgName, regionalRgName } from 'naming.bicep'
+import { originHostname, stampRgName, regionalRgName, appQueueStorageName } from 'naming.bicep'
 
 // ============================================================================
 // Parameters
@@ -93,6 +93,7 @@ param apps array = [
     cacheDuration: ''
     probePath: '/health'
     displayName: 'HelloOrleons'
+    usesOrleans: true
   }
   {
     name: 'darkux'
@@ -101,6 +102,7 @@ param apps array = [
     cacheDuration: ''
     probePath: '/health'
     displayName: 'DarkUX Challenge'
+    usesOrleans: false
   }
   {
     name: 'helloagents'
@@ -111,6 +113,7 @@ param apps array = [
     displayName: 'HelloAgents'
     usesAI: true
     usesQueues: true
+    usesOrleans: true
     usesAppMetrics: true
   }
   {
@@ -120,6 +123,8 @@ param apps array = [
     cacheDuration: ''
     probePath: '/health'
     displayName: 'GraphOrleons'
+    usesQueues: true
+    usesOrleans: true
     usesEventHubs: true
   }
 ]
@@ -274,7 +279,7 @@ module appInfra 'app-infra.bicep' = [
       cosmosMode: cosmosMode
       appInsightsId: global.outputs.appInsightsId
       containers: appContainers[i]
-      eventHubsNamespaceName: app.name == 'graphorleons' ? global.outputs.eventHubsNamespaceName : ''
+      eventHubsNamespaceName: app.?usesEventHubs ?? false ? global.outputs.eventHubsNamespaceName : ''
       cosmosAppRoleId: global.outputs.cosmosAppRoleId
     }
   }
@@ -291,12 +296,15 @@ module ai 'ai.bicep' = {
     baseName: baseName
     location: globalLocation
     appInsightsId: global.outputs.appInsightsId
-    appIdentityPrincipalIds: concat([
-      appInfra[0].outputs.identityPrincipalId
-      appInfra[1].outputs.identityPrincipalId
-      appInfra[2].outputs.identityPrincipalId
-      appInfra[3].outputs.identityPrincipalId
-    ], empty(ciServicePrincipalId) ? [] : [ciServicePrincipalId])
+    appIdentityPrincipalIds: concat(
+      map(filter([
+        { usesAI: apps[0].?usesAI ?? false, principalId: appInfra[0].outputs.identityPrincipalId }
+        { usesAI: apps[1].?usesAI ?? false, principalId: appInfra[1].outputs.identityPrincipalId }
+        { usesAI: apps[2].?usesAI ?? false, principalId: appInfra[2].outputs.identityPrincipalId }
+        { usesAI: apps[3].?usesAI ?? false, principalId: appInfra[3].outputs.identityPrincipalId }
+      ], app => app.usesAI), app => app.principalId),
+      empty(ciServicePrincipalId) ? [] : [ciServicePrincipalId]
+    )
     enablePrivateEndpoints: enablePrivateEndpoints
     gpt41MiniCapacity: gpt41MiniCapacity
   }
@@ -380,6 +388,8 @@ var appFluxVars = [
     identityClientId: appInfra[0].outputs.identityClientId
     identityId: appInfra[0].outputs.identityId
     identityPrincipalId: appInfra[0].outputs.identityPrincipalId
+    usesQueues: apps[0].?usesQueues ?? false
+    usesOrleans: apps[0].?usesOrleans ?? false
     cosmosDatabase: appInfra[0].outputs.databaseName
     cosmosContainer: appInfra[0].outputs.containerNames[0]
     aiServicesEndpoint: ai.outputs.aiServicesEndpoint
@@ -389,6 +399,9 @@ var appFluxVars = [
     namespace: apps[1].namespace
     identityClientId: appInfra[1].outputs.identityClientId
     identityId: appInfra[1].outputs.identityId
+    identityPrincipalId: appInfra[1].outputs.identityPrincipalId
+    usesQueues: apps[1].?usesQueues ?? false
+    usesOrleans: apps[1].?usesOrleans ?? false
     cosmosDatabase: appInfra[1].outputs.databaseName
     cosmosContainer: appInfra[1].outputs.containerNames[0]
     aiServicesEndpoint: ai.outputs.aiServicesEndpoint
@@ -399,6 +412,8 @@ var appFluxVars = [
     identityClientId: appInfra[2].outputs.identityClientId
     identityId: appInfra[2].outputs.identityId
     identityPrincipalId: appInfra[2].outputs.identityPrincipalId
+    usesQueues: apps[2].?usesQueues ?? false
+    usesOrleans: apps[2].?usesOrleans ?? false
     cosmosDatabase: appInfra[2].outputs.databaseName
     cosmosContainer: appInfra[2].outputs.containerNames[0]
     aiServicesEndpoint: ai.outputs.aiServicesEndpoint
@@ -409,6 +424,8 @@ var appFluxVars = [
     identityClientId: appInfra[3].outputs.identityClientId
     identityId: appInfra[3].outputs.identityId
     identityPrincipalId: appInfra[3].outputs.identityPrincipalId
+    usesQueues: apps[3].?usesQueues ?? false
+    usesOrleans: apps[3].?usesOrleans ?? false
     cosmosDatabase: appInfra[3].outputs.databaseName
     cosmosContainer: appInfra[3].outputs.containerNames[0]
     cosmosModelsContainer: appInfra[3].outputs.containerNames[1]
@@ -746,7 +763,6 @@ module healthModelPlatforms 'healthmodel/platform.bicep' = [for (stamp, j) in al
     identityId: global.outputs.healthModelIdentityId
     aksClusterId: stampLookup[j].outputs.aksClusterId
     amwResourceId: regionalLookup[j].outputs.monitorWorkspaceId
-    stampCosmosAccountId: stampLookup[j].outputs.stampCosmosAccountId
   }
 }]
 
@@ -787,20 +803,19 @@ module healthModels 'healthmodel/app.bicep' = [for (app, i) in apps: {
       amwResourceId: regionalLookup[j].outputs.monitorWorkspaceId
       originHostname: originHostname(app.name, stamp.regionKey, stamp.stampKey, domainName)
       platformModelId: healthModelPlatforms[j].outputs.healthModelId
+      storageAccountId: app.?usesQueues ?? false ? resourceId(stampRgName(baseName, stamp.regionKey, stamp.stampKey), 'Microsoft.Storage/storageAccounts', appQueueStorageName(baseName, stamp.regionKey, stamp.stampKey, app.name)) : ''
+      stampCosmosAccountId: app.?usesOrleans ?? false ? stampLookup[j].outputs.stampCosmosAccountId : ''
     }]
     usesAI: app.?usesAI ?? false
     usesQueues: app.?usesQueues ?? false
     usesBlobs: app.?usesBlobs ?? false
     usesEventHubs: app.?usesEventHubs ?? false
-    usesOrleans:     app.?usesOrleans     ?? true
+    usesOrleans:     app.?usesOrleans     ?? false
     usesAppMetrics:  app.?usesAppMetrics  ?? false
     usesSpotNodes:   app.?usesSpotNodes   ?? true
     usesContainerMetrics: app.?usesContainerMetrics ?? true
     usesWorkloadMetrics:  app.?usesWorkloadMetrics  ?? true
     aiServicesAccountId: app.?usesAI ?? false ? ai.outputs.aiServicesId : ''
-    // TODO(multi-stamp-storage): storageAccountId is stamp[0] only — when HM module
-    // supports per-stamp storage, move this into the stamps array like amwResourceId.
-    storageAccountId: app.?usesQueues ?? false ? stampLookup[0].outputs.helloAgentsStorageId : ''
     blobStorageAccountId: app.?usesBlobs ?? false ? stampLookup[0].outputs.helloAgentsStorageId : ''
     eventHubsNamespaceId: app.?usesEventHubs ?? false ? global.outputs.eventHubsNamespaceId : ''
   }
