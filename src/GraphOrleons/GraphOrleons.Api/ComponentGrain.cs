@@ -59,6 +59,7 @@ public sealed class ComponentGrain(
         foreach (var kvp in newProps)
             persistence.State.Properties[kvp.Key] = kvp.Value;
         persistence.State.TotalCount++;
+        _dirty = true;
 
         _pendingArchival.Add(payloadJson);
 
@@ -78,7 +79,6 @@ public sealed class ComponentGrain(
         if (effectiveChange)
         {
             persistence.State.LastEffectiveUpdate = now;
-            _dirty = true;
 
             if (_tenantStream is not null)
             {

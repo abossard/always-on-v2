@@ -8,6 +8,7 @@ namespace GraphOrleons.Tests;
 public class ComponentPersistenceTests
 {
     [Test]
+    [NotInParallel]
     public async Task DuplicateEventCountSurvivesApiRestart()
     {
         var builder = await DistributedApplicationTestingBuilder
