@@ -3,7 +3,7 @@ using Orleans.Streams;
 namespace HelloAgents.Api.Grains;
 
 /// <summary>
-/// Persistent HITL node. Awaits human response indefinitely (no retry, no timeout).
+/// Persistent HITL node. Awaits human response indefinitely.
 /// Publishes a HITL prompt event to the group stream when activated.
 /// On reactivation with done+response state, retries the callback delivery.
 /// </summary>
@@ -11,12 +11,13 @@ public sealed class HitlExecutorGrain(
     [PersistentState("hitlnode", "Default")] IPersistentState<HitlExecutorGrainState> state,
     ILogger<HitlExecutorGrain> logger) : Grain, IHitlExecutorGrain
 {
+    private IGrainTimer? _retryTimer;
+
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
         if (state.State.Request is not null && state.State.Status == "done" && state.State.Response is not null)
         {
-            // Callback was pending — retry delivering it
-            _ = DeliverCallbackAsync();
+            ScheduleCallbackRetry(TimeSpan.Zero);
         }
         else if (state.State.Request is not null && state.State.Status == "awaiting_human")
         {
@@ -58,12 +59,20 @@ public sealed class HitlExecutorGrain(
         if (state.State.Status == "done")
         {
             // Already done — retry callback delivery
+            if (state.State.CallbackStartedAt is { } startedAt
+                && !TerminalCallbackRetry.CanAttempt(startedAt, state.State.CallbackAttempts, DateTimeOffset.UtcNow))
+            {
+                state.State.CallbackStartedAt = DateTimeOffset.UtcNow;
+                state.State.CallbackAttempts = 0;
+            }
             await DeliverCallbackAsync();
             return;
         }
 
         state.State.Response = response;
         state.State.Status = "done";
+        state.State.CallbackStartedAt = DateTimeOffset.UtcNow;
+        state.State.CallbackAttempts = 0;
         await state.WriteStateAsync();
 
         await DeliverCallbackAsync();
@@ -71,9 +80,21 @@ public sealed class HitlExecutorGrain(
 
     private async Task DeliverCallbackAsync()
     {
+        _retryTimer?.Dispose();
+        _retryTimer = null;
         var request = state.State.Request!;
+        state.State.CallbackStartedAt ??= DateTimeOffset.UtcNow;
+        if (!TerminalCallbackRetry.CanAttempt(state.State.CallbackStartedAt.Value, state.State.CallbackAttempts, DateTimeOffset.UtcNow))
+        {
+            logger.LogError("HitlExecutor callback retry budget exhausted for workflow {ExecId}, node {NodeId}",
+                request.ExecutionId, request.NodeId);
+            return;
+        }
+
         try
         {
+            state.State.CallbackAttempts++;
+            await state.WriteStateAsync();
             var wf = GrainFactory.GetGrain<IWorkflowExecutionGrain>(request.ExecutionId);
             await wf.OnNodeCompletedAsync(request.NodeId, state.State.Response, failed: false);
             await state.ClearStateAsync();
@@ -83,9 +104,17 @@ public sealed class HitlExecutorGrain(
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            logger.LogError(ex, "HitlExecutor failed to notify workflow {ExecId} \u2014 will retry on next activation",
+            logger.LogError(ex, "HitlExecutor failed to notify workflow {ExecId} \u2014 scheduling retry",
                 request.ExecutionId);
+            ScheduleCallbackRetry(TerminalCallbackRetry.Delay);
         }
+    }
+
+    private void ScheduleCallbackRetry(TimeSpan delay)
+    {
+        _retryTimer?.Dispose();
+        _retryTimer = this.RegisterGrainTimer(async _ => await DeliverCallbackAsync(),
+            new GrainTimerCreationOptions(delay, Timeout.InfiniteTimeSpan) { KeepAlive = true });
     }
 
     private async Task PublishHitlEvent(string groupId, string content)

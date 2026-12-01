@@ -309,6 +309,9 @@ public sealed class WorkflowExecutionGrainState
 #pragma warning restore CA2227
     [Id(4)] public bool Completed { get; set; }
     [Id(5)] public DateTimeOffset CreatedAt { get; set; }
+    [Id(6)] public bool GroupNotificationPending { get; set; }
+    [Id(7)] public DateTimeOffset? CallbackStartedAt { get; set; }
+    [Id(8)] public int CallbackAttempts { get; set; }
 }
 
 [GenerateSerializer]
@@ -330,6 +333,8 @@ public sealed class HitlExecutorGrainState
     [Id(1)] public string Status { get; set; } = "pending"; // pending | awaiting_human | done
     [Id(2)] public string? Response { get; set; }
     [Id(3)] public DateTimeOffset CreatedAt { get; set; }
+    [Id(4)] public DateTimeOffset? CallbackStartedAt { get; set; }
+    [Id(5)] public int CallbackAttempts { get; set; }
 }
 
 public sealed record SetWorkflowRequest(WorkflowDefinition Workflow);
