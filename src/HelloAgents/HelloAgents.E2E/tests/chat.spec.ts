@@ -18,6 +18,30 @@ async function waitForApp(page: import('@playwright/test').Page) {
   await expect(page.locator('[data-test-id="chat-app-ready"]')).toBeAttached({ timeout: 15_000 });
 }
 
+async function enableSseDisconnect(page: import('@playwright/test').Page) {
+  await page.addInitScript(() => {
+    const sources: EventSource[] = [];
+    window.EventSource = new Proxy(window.EventSource, {
+      construct(target, args) {
+        const source = Reflect.construct(target, args) as EventSource;
+        sources.push(source);
+        source.addEventListener('open', () => {
+          document.documentElement.dataset.openSse = String(Number(document.documentElement.dataset.openSse ?? 0) + 1);
+        });
+        return source;
+      },
+    });
+    window.addEventListener('test-disconnect-sse', () => {
+      for (const source of sources) {
+        if (source.readyState !== EventSource.CLOSED) {
+          source.close();
+          source.onerror?.call(source, new Event('error'));
+        }
+      }
+    });
+  });
+}
+
 async function createGroupViaAPI(request: import('@playwright/test').APIRequestContext, name: string, description = '') {
   const res = await request.post(`${apiBaseURL}/api/groups`, {
     data: { name, description },
@@ -170,6 +194,167 @@ test.describe('Agent Management', () => {
 // ─── Chat & Messaging ─────────────────────────────────────
 
 test.describe('Chat & Messaging', () => {
+  test('SSEReconnect still loads group history when the stream is unavailable', async ({ page, request }) => {
+    const name = uid('StreamUnavailable');
+    const group = await createGroupViaAPI(request, name);
+    try {
+      const content = uid('History');
+      const response = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+        data: { senderName: 'Tester', content },
+      });
+      expect(response.ok()).toBeTruthy();
+      await expect.poll(async () => {
+        const detail = await (await request.get(`${apiBaseURL}/api/groups/${group.id}`)).json() as { messages: { content: string }[] };
+        return detail.messages.some(message => message.content === content);
+      }).toBe(true);
+
+      await page.route('**/api/groups/*/stream', route => route.abort());
+      await waitForApp(page);
+      await page.getByText(name).click();
+      await expect(page.getByTestId('chat-messages').getByText(content)).toBeVisible();
+    } finally {
+      await deleteGroupViaAPI(request, group.id);
+    }
+  });
+
+  test('SSEReconnect recovers persisted messages posted while offline once', async ({ page, context, request }) => {
+    const name = uid('Reconnect');
+    const group = await createGroupViaAPI(request, name);
+    const agent = await createAgentViaAPI(request, uid('OfflineAgent'), 'A test bot', '🤖');
+    const messages = [uid('OfflineOne'), uid('OfflineTwo')];
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>(resolve => { releaseSnapshot = resolve; });
+
+    try {
+      await enableSseDisconnect(page);
+      await waitForApp(page);
+      await page.getByText(name).click();
+      await expect(page.getByPlaceholder('Type a message...')).toBeVisible();
+
+      const online = uid('Online');
+      await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+        data: { senderName: 'Tester', content: online },
+      });
+      await expect(page.getByTestId('chat-messages').getByText(online)).toBeVisible();
+
+      await context.setOffline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('test-disconnect-sse')));
+      for (const content of messages) {
+        const response = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+          data: { senderName: 'Tester', content },
+        });
+        expect(response.ok()).toBeTruthy();
+      }
+      await addAgentToGroupViaAPI(request, group.id, agent.id);
+      await expect.poll(async () => {
+        const response = await request.get(`${apiBaseURL}/api/groups/${group.id}`);
+        const detail = await response.json() as { messages: { content: string }[]; agents: { id: string }[] };
+        return messages.every(content => detail.messages.some(message => message.content === content))
+          && detail.agents.some(member => member.id === agent.id);
+      }).toBe(true);
+
+      let snapshotStarted!: () => void;
+      const snapshotReady = new Promise<void>(resolve => { snapshotStarted = resolve; });
+      await page.route(`${apiBaseURL}/api/groups/${group.id}`, async route => {
+        const response = await route.fetch();
+        snapshotStarted();
+        await snapshotGate;
+        await route.fulfill({ response });
+      }, { times: 1 });
+      await context.setOffline(false);
+      await snapshotReady;
+      const live = uid('DuringSnapshot');
+      const liveResponse = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+        data: { senderName: 'Tester', content: live },
+      });
+      expect(liveResponse.ok()).toBeTruthy();
+      await expect(page.getByTestId('chat-messages').getByText(live)).toBeVisible({ timeout: 15_000 });
+      releaseSnapshot();
+      for (const content of messages) {
+        await expect(page.getByTestId('chat-messages').getByText(content)).toHaveCount(1, { timeout: 15_000 });
+      }
+      await expect(page.getByTestId('chat-messages').getByText(live)).toHaveCount(1);
+      const text = await page.getByTestId('chat-messages').innerText();
+      expect(text.indexOf(messages[0])).toBeLessThan(text.indexOf(messages[1]));
+      expect(text.indexOf(messages[1])).toBeLessThan(text.indexOf(live));
+      await expect(page.getByTitle('Remove from group').locator('..').getByText(agent.name, { exact: true })).toBeVisible();
+    } finally {
+      releaseSnapshot();
+      await context.setOffline(false);
+      await deleteGroupViaAPI(request, group.id);
+      await deleteAgentViaAPI(request, agent.id);
+    }
+  });
+
+  test('SSEReconnect refreshes current workflow execution', async ({ page, context, request }) => {
+    test.setTimeout(60_000);
+    const name = uid('ReconnectWorkflow');
+    const group = await createGroupViaAPI(request, name);
+    let releaseSnapshot!: () => void;
+    const snapshotGate = new Promise<void>(resolve => { releaseSnapshot = resolve; });
+    try {
+      const workflow = {
+        id: uid('workflow'), name: 'Reconnect workflow',
+        nodes: [
+          { id: 'clock', type: 'tool', toolName: 'current_time', config: {} },
+          { id: 'review', type: 'hitl', config: { prompt: 'Review this' } },
+        ],
+        edges: [{ fromNodeId: 'clock', toNodeId: 'review' }],
+      };
+      const saved = await request.put(`${apiBaseURL}/api/groups/${group.id}/workflow`, { data: { workflow } });
+      expect(saved.ok()).toBeTruthy();
+
+      await enableSseDisconnect(page);
+      await waitForApp(page);
+      await page.getByText(name).click();
+      await page.locator('[data-test-id="workflow-tab"]').click();
+      const node = page.locator('[data-test-id="workflow-node-review"]');
+      await expect(node).toHaveAttribute('data-status', 'pending');
+      await expect.poll(() => page.evaluate(() => Number(document.documentElement.dataset.openSse ?? 0))).toBeGreaterThanOrEqual(2);
+
+      await context.setOffline(true);
+      await page.evaluate(() => window.dispatchEvent(new Event('test-disconnect-sse')));
+      const execution = await request.post(`${apiBaseURL}/api/groups/${group.id}/workflow/execute`, { data: {} });
+      expect(execution.status()).toBe(202);
+      await expect.poll(async () => {
+        const response = await request.get(`${apiBaseURL}/api/groups/${group.id}/workflow/execution`);
+        if (!response.ok()) return null;
+        const state = await response.json() as { nodeStates: Record<string, { status: string }> };
+        return state.nodeStates.review?.status;
+      }, { timeout: 30_000 }).toBe('awaiting_hitl');
+      await expect(node).toHaveAttribute('data-status', 'pending');
+
+      let snapshotStarted!: () => void;
+      let failedRefresh!: () => void;
+      const snapshotReady = new Promise<void>(resolve => { snapshotStarted = resolve; });
+      const refreshFailed = new Promise<void>(resolve => { failedRefresh = resolve; });
+      let requests = 0;
+      await page.route(`${apiBaseURL}/api/groups/${group.id}/workflow/execution`, async route => {
+        requests++;
+        if (requests === 1) {
+          const response = await route.fetch();
+          snapshotStarted();
+          await snapshotGate;
+          await route.fulfill({ response });
+        } else {
+          await route.fulfill({ status: 503 });
+          failedRefresh();
+        }
+      });
+      await context.setOffline(false);
+      await snapshotReady;
+      const discussion = await request.post(`${apiBaseURL}/api/groups/${group.id}/discuss`, { data: {} });
+      expect(discussion.status()).toBe(202);
+      await refreshFailed;
+      releaseSnapshot();
+      await expect(node).toHaveAttribute('data-status', 'awaiting_hitl', { timeout: 15_000 });
+    } finally {
+      releaseSnapshot();
+      await context.setOffline(false);
+      await deleteGroupViaAPI(request, group.id);
+    }
+  });
+
   test('@smoke can send a message and see it appear', async ({ page, request }) => {
     const groupName = uid('ChatTest');
     await createGroupViaAPI(request, groupName);
