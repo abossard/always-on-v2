@@ -23,6 +23,7 @@ public class AspireFixture : IAsyncInitializer, IAsyncDisposable
     CosmosClient? _storeClient;
     public HttpClient Client { get; private set; } = null!;
     public IGraphStore Store { get; private set; } = null!;
+    public CosmosClient StoreClient => _storeClient ?? throw new InvalidOperationException("Fixture is not initialized.");
 
     public async Task InitializeAsync()
     {
