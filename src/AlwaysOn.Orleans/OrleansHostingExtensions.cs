@@ -28,20 +28,20 @@ public static class OrleansHostingExtensions
         // Register Orleans config from IConfiguration — read at host startup, not builder time
         // (Aspire deferred env vars aren't available during builder configuration)
         builder.Services.AddOptions<OrleansCosmosOptions>()
-            .BindConfiguration("AlwaysOn");
+            .BindConfiguration(OrleansCosmosOptions.SectionName);
 
         builder.UseOrleans(silo =>
         {
             // Resolve config NOW (host is built, env vars are available)
-            var config = silo.Configuration.GetSection("AlwaysOn").Get<OrleansCosmosOptions>() ?? new();
+            var config = silo.Configuration.GetSection(OrleansCosmosOptions.SectionName).Get<OrleansCosmosOptions>() ?? new();
 
             // Validate ALL required settings — no fallbacks, everything must be explicit
-            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Endpoint, "Orleans:GrainStorage:Endpoint");
-            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Database, "Orleans:GrainStorage:Database");
-            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Container, "Orleans:GrainStorage:Container");
-            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Endpoint, "Orleans:Clustering:Endpoint");
-            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Database, "Orleans:Clustering:Database");
-            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Container, "Orleans:Clustering:Container");
+            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Endpoint, OrleansCosmosOptions.GrainStorageEndpointKey);
+            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Database, OrleansCosmosOptions.GrainStorageDatabaseKey);
+            ArgumentException.ThrowIfNullOrEmpty(config.GrainStorage.Container, OrleansCosmosOptions.GrainStorageContainerKey);
+            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Endpoint, OrleansCosmosOptions.ClusteringEndpointKey);
+            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Database, OrleansCosmosOptions.ClusteringDatabaseKey);
+            ArgumentException.ThrowIfNullOrEmpty(config.Clustering.Container, OrleansCosmosOptions.ClusteringContainerKey);
 
             // Create dedicated CosmosClients (not Aspire DI — avoids camelCase JSON conflicts)
 #pragma warning disable CA2000 // CosmosClient lifetime is managed by Orleans (process-scoped singleton)

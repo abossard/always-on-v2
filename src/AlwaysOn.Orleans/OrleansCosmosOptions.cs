@@ -2,11 +2,21 @@ namespace AlwaysOn.Orleans;
 
 /// <summary>
 /// Configuration for Orleans Cosmos DB integration.
-/// Bound from IConfiguration section "Orleans".
+/// Bound from IConfiguration section "AlwaysOn".
 /// Supports dual endpoints: stamp-level for clustering/pubsub, global for grain state.
 /// </summary>
 public sealed class OrleansCosmosOptions
 {
+    public const string SectionName = "AlwaysOn";
+    public const string GrainStorageEndpointKey = $"{SectionName}:{nameof(GrainStorage)}:{nameof(CosmosStorageOptions.Endpoint)}";
+    public const string GrainStorageDatabaseKey = $"{SectionName}:{nameof(GrainStorage)}:{nameof(CosmosStorageOptions.Database)}";
+    public const string GrainStorageContainerKey = $"{SectionName}:{nameof(GrainStorage)}:{nameof(CosmosStorageOptions.Container)}";
+    public const string GrainStorageNameKey = $"{SectionName}:{nameof(GrainStorage)}:{nameof(CosmosStorageOptions.Name)}";
+    public const string ClusteringEndpointKey = $"{SectionName}:{nameof(Clustering)}:{nameof(CosmosClusteringOptions.Endpoint)}";
+    public const string ClusteringDatabaseKey = $"{SectionName}:{nameof(Clustering)}:{nameof(CosmosClusteringOptions.Database)}";
+    public const string ClusteringContainerKey = $"{SectionName}:{nameof(Clustering)}:{nameof(CosmosClusteringOptions.Container)}";
+    public const string PubSubContainerKey = $"{SectionName}:{nameof(PubSub)}:{nameof(CosmosPubSubOptions.Container)}";
+
     public CosmosStorageOptions GrainStorage { get; set; } = new();
     public CosmosClusteringOptions Clustering { get; set; } = new();
     public CosmosPubSubOptions? PubSub { get; set; }
