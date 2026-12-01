@@ -47,6 +47,11 @@ const testCases: TestCase[] = [
       assert.match(stamp, /scope: queueStorage\[i\]/);
       assert.match(stamp, /principalId: app\.identityPrincipalId/);
       assert.match(stamp, /targetResourceId: queueStorage\[i\]\.id/);
+      assert.doesNotMatch(stamp, /queueStorage\[indexOf/);
+      assert.match(stamp, /dependsOn: \[queueStorage\]/);
+      for (const appName of ['helloagents', 'graphorleons']) {
+        assert.ok(stamp.includes(`appQueueStorageName(baseName, regionKey, stampKey, '${appName}')}.queue.\${environment().suffixes.storage}/`));
+      }
     },
   },
   {

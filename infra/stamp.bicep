@@ -703,7 +703,7 @@ var helloAgentsFluxVars = length(appFluxVars) > 2 && appFluxVars[2].name == 'hel
   HELLOAGENTS_COSMOS_DATABASE: appFluxVars[2].cosmosDatabase
   HELLOAGENTS_COSMOS_CONTAINER: appFluxVars[2].cosmosContainer
   HELLOAGENTS_ORLEANS_CLUSTER_CONTAINER: stampCosmos.outputs.orleansContainers.helloagentsCluster
-  HELLOAGENTS_STORAGE_QUEUE_ENDPOINT: appFluxVars[2].?usesQueues ?? false ? queueStorage[indexOf(map(queueApps, app => app.name), 'helloagents')].properties.primaryEndpoints.queue : ''
+  HELLOAGENTS_STORAGE_QUEUE_ENDPOINT: appFluxVars[2].?usesQueues ?? false ? 'https://${appQueueStorageName(baseName, regionKey, stampKey, 'helloagents')}.queue.${environment().suffixes.storage}/' : ''
   HELLOAGENTS_DNS_LABEL: helloAgentsGatewayDnsLabel
   HELLOAGENTS_GATEWAY_HOSTNAME: '${helloAgentsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
@@ -719,7 +719,7 @@ var graphorleonsFluxVars = length(appFluxVars) > 3 && appFluxVars[3].name == 'gr
   GRAPHORLEONS_ORLEANS_PUBSUB_CONTAINER: stampCosmos.outputs.orleansContainers.graphorleonsPubsub
   GRAPHORLEONS_COSMOS_MODELS_CONTAINER: appFluxVars[3].cosmosModelsContainer
   GRAPHORLEONS_EVENTHUB_ENDPOINT: appFluxVars[3].eventHubEndpoint
-  GRAPHORLEONS_STORAGE_QUEUE_ENDPOINT: appFluxVars[3].?usesQueues ?? false ? queueStorage[indexOf(map(queueApps, app => app.name), 'graphorleons')].properties.primaryEndpoints.queue : ''
+  GRAPHORLEONS_STORAGE_QUEUE_ENDPOINT: appFluxVars[3].?usesQueues ?? false ? 'https://${appQueueStorageName(baseName, regionKey, stampKey, 'graphorleons')}.queue.${environment().suffixes.storage}/' : ''
   GRAPHORLEONS_DNS_LABEL: graphOrleonsGatewayDnsLabel
   GRAPHORLEONS_GATEWAY_HOSTNAME: '${graphOrleonsGatewayDnsLabel}.${gatewayHostnameSuffix}'
 } : {}
@@ -729,6 +729,7 @@ var fluxSubstitute = union(sharedFluxVars, helloOrleonsFluxVars, darkuxFluxVars,
 resource fluxConfig 'Microsoft.KubernetesConfiguration/fluxConfigurations@2024-04-01-preview' = if (enableFlux) {
   scope: aksCluster
   name: 'cluster-config'
+  dependsOn: [queueStorage]
   properties: {
     scope: 'cluster'
     namespace: 'flux-system'
@@ -778,5 +779,5 @@ output stampName string = stampName
 output gatewayHostname string = 'app-${stampName}.${gatewayHostnameSuffix}'
 output fluxSubstituteVars object = fluxSubstitute
 output fluxSshPublicKey string = enableFlux ? fluxConfig!.properties.repositoryPublicKey : ''
-output helloAgentsStorageId string = contains(map(queueApps, app => app.name), 'helloagents') ? queueStorage[indexOf(map(queueApps, app => app.name), 'helloagents')].id : ''
+output helloAgentsStorageId string = contains(map(queueApps, app => app.name), 'helloagents') ? resourceId('Microsoft.Storage/storageAccounts', appQueueStorageName(baseName, regionKey, stampKey, 'helloagents')) : ''
 output stampCosmosAccountId string = stampCosmos.outputs.cosmosId
