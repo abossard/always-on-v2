@@ -6,11 +6,13 @@ WORKDIR /src
 COPY global.json .editorconfig ./
 COPY src/Directory.Build.props .
 COPY src/DarkUxChallenge/Directory.Packages.props DarkUxChallenge/
+COPY src/AlwaysOn.ServiceDefaults/Directory.Packages.props AlwaysOn.ServiceDefaults/
+COPY src/AlwaysOn.ServiceDefaults/AlwaysOn.ServiceDefaults.csproj AlwaysOn.ServiceDefaults/
 COPY src/DarkUxChallenge/DarkUxChallenge.Api/DarkUxChallenge.Api.csproj DarkUxChallenge/DarkUxChallenge.Api/
-COPY src/DarkUxChallenge/DarkUxChallenge.ServiceDefaults/DarkUxChallenge.ServiceDefaults.csproj DarkUxChallenge/DarkUxChallenge.ServiceDefaults/
 RUN dotnet restore DarkUxChallenge/DarkUxChallenge.Api/DarkUxChallenge.Api.csproj
 
 # Copy source and publish
+COPY src/AlwaysOn.ServiceDefaults/ AlwaysOn.ServiceDefaults/
 COPY src/DarkUxChallenge/ DarkUxChallenge/
 RUN dotnet publish DarkUxChallenge/DarkUxChallenge.Api/DarkUxChallenge.Api.csproj \
     -c Release \

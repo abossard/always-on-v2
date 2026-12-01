@@ -22,10 +22,15 @@ public static class ServiceDefaultsExtensions
 {
     const string ApiDocsEnabledConfigKey = "AlwaysOn:ApiDocsEnabled";
 
-    public static IHostApplicationBuilder AddServiceDefaults(this IHostApplicationBuilder builder)
+    public static IHostApplicationBuilder AddServiceDefaults(
+        this IHostApplicationBuilder builder,
+        Action<ServiceDefaultsOptions>? configure = null)
     {
-        builder.ConfigureOpenTelemetry();
-        builder.AddDefaultHealthChecks();
+        var options = new ServiceDefaultsOptions();
+        configure?.Invoke(options);
+
+        builder.ConfigureOpenTelemetry(options);
+        builder.AddDefaultHealthChecks(options);
         builder.Services.AddServiceDiscovery();
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
@@ -33,7 +38,14 @@ public static class ServiceDefaultsExtensions
             http.AddServiceDiscovery();
         });
 
-        builder.Services.AddOpenApi();
+        if (options.ConfigureOpenApi is null)
+        {
+            builder.Services.AddOpenApi();
+        }
+        else
+        {
+            builder.Services.AddOpenApi(options.ConfigureOpenApi);
+        }
 
         return builder;
     }
@@ -62,10 +74,22 @@ public static class ServiceDefaultsExtensions
                app.Configuration.GetValue(ApiDocsEnabledConfigKey, false);
     }
 
-    static IHostApplicationBuilder ConfigureOpenTelemetry(this IHostApplicationBuilder builder)
+    static IHostApplicationBuilder ConfigureOpenTelemetry(
+        this IHostApplicationBuilder builder,
+        ServiceDefaultsOptions options)
     {
         var connStr = builder.Configuration["APPLICATIONINSIGHTS_CONNECTION_STRING"];
         var otel = builder.Services.AddOpenTelemetry();
+
+        if (options.ConfigureMetrics is not null)
+        {
+            otel.WithMetrics(options.ConfigureMetrics);
+        }
+
+        if (options.ConfigureTracing is not null)
+        {
+            otel.WithTracing(options.ConfigureTracing);
+        }
 
         if (!string.IsNullOrEmpty(connStr))
         {
@@ -94,10 +118,13 @@ public static class ServiceDefaultsExtensions
         return builder;
     }
 
-    static IHostApplicationBuilder AddDefaultHealthChecks(this IHostApplicationBuilder builder)
+    static IHostApplicationBuilder AddDefaultHealthChecks(
+        this IHostApplicationBuilder builder,
+        ServiceDefaultsOptions options)
     {
-        builder.Services.AddHealthChecks()
+        var healthChecks = builder.Services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), ["live"]);
+        options.ConfigureDependencyChecks?.Invoke(healthChecks);
 
         return builder;
     }

@@ -4,25 +4,21 @@
   <Folder Name="/DarkUxChallenge/">
     <Project Path="DarkUxChallenge/DarkUxChallenge.Api/DarkUxChallenge.Api.csproj" />
     <Project Path="DarkUxChallenge/DarkUxChallenge.AppHost/DarkUxChallenge.AppHost.csproj" />
-    <Project Path="DarkUxChallenge/DarkUxChallenge.ServiceDefaults/DarkUxChallenge.ServiceDefaults.csproj" />
     <Project Path="DarkUxChallenge/DarkUxChallenge.Tests/DarkUxChallenge.Tests.csproj" />
   </Folder>
   <Folder Name="/GraphOrleons/">
     <Project Path="GraphOrleons/GraphOrleons.Api/GraphOrleons.Api.csproj" />
     <Project Path="GraphOrleons/GraphOrleons.AppHost/GraphOrleons.AppHost.csproj" />
-    <Project Path="GraphOrleons/GraphOrleons.ServiceDefaults/GraphOrleons.ServiceDefaults.csproj" />
     <Project Path="GraphOrleons/GraphOrleons.Tests/GraphOrleons.Tests.csproj" />
   </Folder>
   <Folder Name="/HelloAgents/">
     <Project Path="HelloAgents/HelloAgents.Api/HelloAgents.Api.csproj" />
     <Project Path="HelloAgents/HelloAgents.AppHost/HelloAgents.AppHost.csproj" />
-    <Project Path="HelloAgents/HelloAgents.ServiceDefaults/HelloAgents.ServiceDefaults.csproj" />
     <Project Path="HelloAgents/HelloAgents.Tests/HelloAgents.Tests.csproj" />
   </Folder>
   <Folder Name="/HelloOrleons/">
     <Project Path="HelloOrleons/HelloOrleons.Api/HelloOrleons.Api.csproj" />
     <Project Path="HelloOrleons/HelloOrleons.AppHost/HelloOrleons.AppHost.csproj" />
-    <Project Path="HelloOrleons/HelloOrleons.ServiceDefaults/HelloOrleons.ServiceDefaults.csproj" />
     <Project Path="HelloOrleons/HelloOrleons.Tests/HelloOrleons.Tests.csproj" />
   </Folder>
 </Solution>

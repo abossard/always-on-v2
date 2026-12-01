@@ -31,7 +31,7 @@ See [STREAM-ARCHITECTURE-PLAN.md](STREAM-ARCHITECTURE-PLAN.md) for the full desi
 | [HelloAgents.Api](HelloAgents.Api/) | Minimal API, Orleans silo, grain implementations, LLM integration |
 | [HelloAgents.Web](HelloAgents.Web/) | Next.js React frontend with SSE real-time updates |
 | [HelloAgents.AppHost](HelloAgents.AppHost/) | Aspire orchestrator (Cosmos DB + Azure Queue Storage emulators) |
-| [HelloAgents.ServiceDefaults](HelloAgents.ServiceDefaults/) | OpenTelemetry, health checks, Azure Monitor |
+| [AlwaysOn.ServiceDefaults](../AlwaysOn.ServiceDefaults/) | Shared OpenTelemetry, health checks, Azure Monitor |
 | [HelloAgents.Tests](HelloAgents.Tests/) | TUnit backend tests against the Aspire Cosmos stack, including metrics |
 | [HelloAgents.E2E](HelloAgents.E2E/) | Playwright E2E tests including SSE, workflows and HITL |
 

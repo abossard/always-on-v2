@@ -5,6 +5,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using global::Orleans.Hosting;
+using OpenTelemetry.Metrics;
+using OpenTelemetry.Trace;
 
 public static class OrleansHostingExtensions
 {
@@ -20,6 +22,10 @@ public static class OrleansHostingExtensions
         Action<ISiloBuilder>? configureSilo = null)
     {
         builder.Services.Configure<HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromSeconds(55));
+
+        builder.Services.AddOpenTelemetry()
+            .WithMetrics(metrics => metrics.AddMeter("Microsoft.Orleans"))
+            .WithTracing(tracing => tracing.AddSource("Microsoft.Orleans.Application"));
 
         // In Development (Aspire emulator), allow Orleans to create containers.
         // In K8s, Bicep pre-creates everything — no runtime resource creation.
