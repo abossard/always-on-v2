@@ -230,20 +230,22 @@ public sealed class ChatGroupGrain(
 
     public async Task OnExecutionCompletedAsync(string executionId)
     {
-        state.State.ActiveExecutionIds.Remove(executionId);
-        var createdAt = state.State.ExecutionCreatedAt.TryGetValue(executionId, out var ts)
-            ? ts
-            : DateTimeOffset.UtcNow;
-        state.State.ExecutionCreatedAt.Remove(executionId);
-        state.State.ExecutionHistory.Add(new ExecutionSummary
+        if (state.State.ActiveExecutionIds.Remove(executionId))
         {
-            ExecutionId = executionId,
-            Completed = true,
-            CreatedAt = createdAt
-        });
-        if (state.State.ExecutionHistory.Count > 50)
-            state.State.ExecutionHistory.RemoveRange(0, state.State.ExecutionHistory.Count - 50);
-        await state.WriteStateAsync();
+            var createdAt = state.State.ExecutionCreatedAt.TryGetValue(executionId, out var ts)
+                ? ts
+                : DateTimeOffset.UtcNow;
+            state.State.ExecutionCreatedAt.Remove(executionId);
+            state.State.ExecutionHistory.Add(new ExecutionSummary
+            {
+                ExecutionId = executionId,
+                Completed = true,
+                CreatedAt = createdAt
+            });
+            if (state.State.ExecutionHistory.Count > 50)
+                state.State.ExecutionHistory.RemoveRange(0, state.State.ExecutionHistory.Count - 50);
+            await state.WriteStateAsync();
+        }
 
         // Drain pending event queue under serial concurrency
         if (state.State.PendingEventQueue.Count > 0 && state.State.ActiveExecutionIds.Count == 0)

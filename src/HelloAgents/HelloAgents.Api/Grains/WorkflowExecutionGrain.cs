@@ -10,6 +10,15 @@ public sealed class WorkflowExecutionGrain(
     [PersistentState("workflowexec", "Default")] IPersistentState<WorkflowExecutionGrainState> state,
     ILogger<WorkflowExecutionGrain> logger) : Grain, IWorkflowExecutionGrain
 {
+    private IGrainTimer? _callbackTimer;
+
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        if (state.State.GroupNotificationPending)
+            ScheduleGroupNotification(TimeSpan.Zero);
+        return base.OnActivateAsync(cancellationToken);
+    }
+
     public async Task StartAsync(WorkflowDefinition workflow, string groupId, string? initialInput)
     {
         ArgumentNullException.ThrowIfNull(workflow);
@@ -29,6 +38,9 @@ public sealed class WorkflowExecutionGrain(
             n => n.Id,
             _ => new NodeExecutionState { Status = "pending" });
         state.State.Completed = false;
+        state.State.GroupNotificationPending = false;
+        state.State.CallbackStartedAt = null;
+        state.State.CallbackAttempts = 0;
         state.State.CreatedAt = DateTimeOffset.UtcNow;
         await state.WriteStateAsync();
 
@@ -66,23 +78,18 @@ public sealed class WorkflowExecutionGrain(
         nodeState.Status = failed ? "failed" : "done";
         nodeState.Result = result;
         nodeState.CompletedAt = DateTimeOffset.UtcNow;
-        await state.WriteStateAsync();
 
         var statusEmoji = failed ? "❌" : "✅";
         var preview = result is null ? "" : (result.Length > 80 ? result[..80] + "…" : result);
-        await PublishProgress($"{statusEmoji} Node '{nodeId}' {nodeState.Status}: {preview}");
 
         if (failed)
         {
             // Failure short-circuits the workflow
-            state.State.Completed = true;
+            MarkCompleted();
             await state.WriteStateAsync();
+            ScheduleGroupNotification(TimeSpan.Zero);
+            await PublishProgress($"{statusEmoji} Node '{nodeId}' {nodeState.Status}: {preview}");
             await PublishProgress($"Workflow halted due to failed node '{nodeId}'");
-
-            var failedGroupGrain = GrainFactory.GetGrain<IChatGroupGrain>(state.State.GroupId);
-            _ = failedGroupGrain.OnExecutionCompletedAsync(this.GetPrimaryKeyString())
-                .ContinueWith(t => logger.LogError(t.Exception, "Failed to notify group of completion"),
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             return;
         }
 
@@ -124,27 +131,71 @@ public sealed class WorkflowExecutionGrain(
             toDispatch.Add((node, predecessorResults));
         }
 
-        if (toDispatch.Count > 0)
-            await state.WriteStateAsync();
+        var anyOutstanding = state.State.NodeStates.Values.Any(
+            s => s.Status == "pending" || s.Status == "running" || s.Status == "awaiting_hitl");
+        if (!anyOutstanding && !state.State.Completed)
+            MarkCompleted();
+
+        await state.WriteStateAsync();
+        if (state.State.GroupNotificationPending)
+            ScheduleGroupNotification(TimeSpan.Zero);
 
         foreach (var (node, predecessors) in toDispatch)
         {
             DispatchNode(node, predecessors);
         }
 
-        // Check completion: no pending and no running
-        var anyOutstanding = state.State.NodeStates.Values.Any(
-            s => s.Status == "pending" || s.Status == "running" || s.Status == "awaiting_hitl");
-        if (!anyOutstanding && !state.State.Completed)
-        {
-            state.State.Completed = true;
-            await state.WriteStateAsync();
+        await PublishProgress($"{statusEmoji} Node '{nodeId}' {nodeState.Status}: {preview}");
+        if (state.State.Completed)
             await PublishProgress($"✅ Workflow '{workflow.Name}' completed");
+    }
 
-            var groupGrain = GrainFactory.GetGrain<IChatGroupGrain>(state.State.GroupId);
-            _ = groupGrain.OnExecutionCompletedAsync(this.GetPrimaryKeyString())
-                .ContinueWith(t => logger.LogError(t.Exception, "Failed to notify group of completion"),
-                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+    private void MarkCompleted()
+    {
+        state.State.Completed = true;
+        state.State.GroupNotificationPending = true;
+        state.State.CallbackStartedAt = DateTimeOffset.UtcNow;
+        state.State.CallbackAttempts = 0;
+    }
+
+    private void ScheduleGroupNotification(TimeSpan delay)
+    {
+        _callbackTimer?.Dispose();
+        _callbackTimer = this.RegisterGrainTimer(async _ => await NotifyGroupAsync(),
+            new GrainTimerCreationOptions(delay, Timeout.InfiniteTimeSpan) { KeepAlive = true });
+    }
+
+    private async Task NotifyGroupAsync()
+    {
+        if (!state.State.GroupNotificationPending)
+            return;
+
+        state.State.CallbackStartedAt ??= DateTimeOffset.UtcNow;
+        if (!TerminalCallbackRetry.CanAttempt(state.State.CallbackStartedAt.Value, state.State.CallbackAttempts, DateTimeOffset.UtcNow))
+        {
+            logger.LogError("Workflow {ExecId} group notification retry budget exhausted", this.GetPrimaryKeyString());
+            return;
+        }
+
+        try
+        {
+            state.State.CallbackAttempts++;
+            await state.WriteStateAsync();
+            var group = GrainFactory.GetGrain<IChatGroupGrain>(state.State.GroupId);
+            await group.OnExecutionCompletedAsync(this.GetPrimaryKeyString());
+            state.State.GroupNotificationPending = false;
+            await state.WriteStateAsync();
+            _callbackTimer?.Dispose();
+            _callbackTimer = null;
+        }
+#pragma warning disable CA1031
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            state.State.GroupNotificationPending = true;
+            logger.LogError(ex, "Failed to notify group of workflow {ExecId} completion — scheduling retry",
+                this.GetPrimaryKeyString());
+            ScheduleGroupNotification(TerminalCallbackRetry.Delay);
         }
     }
 
