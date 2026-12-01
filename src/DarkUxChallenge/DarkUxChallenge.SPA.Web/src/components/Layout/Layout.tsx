@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { ChallengeModeGuard } from '../ChallengeModeGuard/ChallengeModeGuard';
 import { useAppPaths } from '../../challengeMode';
 
 export function Layout({ children }: { children: ReactNode }) {
   const { userId } = useParams<{ userId: string }>();
+  const location = useLocation();
   const { hubPath } = useAppPaths();
 
   return (
@@ -39,12 +40,11 @@ export function Layout({ children }: { children: ReactNode }) {
         </span>
       </header>
       <main style={{ flex: 1, padding: '2rem', maxWidth: '1200px', margin: '0 auto', width: '100%' }}>
-        {children}
+        <ChallengeModeGuard key={location.pathname}>{children}</ChallengeModeGuard>
       </main>
       <footer style={{ padding: '1rem 2rem', textAlign: 'center', color: '#666', borderTop: '1px solid #333' }}>
         ⚠️ This application exists solely for educational purposes. Never deploy dark patterns in production.
       </footer>
-      <ChallengeModeGuard />
     </div>
   );
 }
