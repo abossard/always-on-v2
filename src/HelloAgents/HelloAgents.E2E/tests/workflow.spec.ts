@@ -1,11 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
 
-// ─── Configuration ────────────────────────────────────────
-// API base URL — same logic as chat.spec.ts
-const apiBaseURL = process.env.services__api__http__0
-  ?? process.env.PRODUCTION_API_URL
-  ?? 'http://localhost:5100';
-
 const SCREENSHOT_DIR = 'screenshots';
 
 // Statuses produced by the backend (see Domain.cs NodeExecutionState)
@@ -59,7 +53,7 @@ async function waitForApp(page: Page) {
 }
 
 async function createGroupViaAPI(request: APIRequestContext, name: string, description = '') {
-  const res = await request.post(`${apiBaseURL}/api/groups`, {
+  const res = await request.post('/api/groups', {
     data: { name, description },
   });
   expect(res.status()).toBe(201);
@@ -67,7 +61,7 @@ async function createGroupViaAPI(request: APIRequestContext, name: string, descr
 }
 
 async function createAgentViaAPI(request: APIRequestContext, name: string, persona: string, emoji: string) {
-  const res = await request.post(`${apiBaseURL}/api/agents`, {
+  const res = await request.post('/api/agents', {
     data: { name, personaDescription: persona, avatarEmoji: emoji },
   });
   expect(res.status()).toBe(201);
@@ -75,7 +69,7 @@ async function createAgentViaAPI(request: APIRequestContext, name: string, perso
 }
 
 async function addAgentToGroupViaAPI(request: APIRequestContext, groupId: string, agentId: string) {
-  const res = await request.post(`${apiBaseURL}/api/groups/${groupId}/agents`, {
+  const res = await request.post(`/api/groups/${groupId}/agents`, {
     data: { agentId },
   });
   expect(res.ok()).toBeTruthy();
@@ -87,7 +81,7 @@ async function putWorkflowViaAPI(
   groupId: string,
   workflow: WorkflowDefinition,
 ) {
-  const res = await request.put(`${apiBaseURL}/api/groups/${groupId}/workflow`, {
+  const res = await request.put(`/api/groups/${groupId}/workflow`, {
     data: { workflow },
   });
   expect(res.ok(), `PUT workflow failed: ${res.status()} ${await res.text()}`).toBeTruthy();
@@ -99,7 +93,7 @@ async function executeWorkflowViaAPI(
   groupId: string,
   input?: string,
 ) {
-  const res = await request.post(`${apiBaseURL}/api/groups/${groupId}/workflow/execute`, {
+  const res = await request.post(`/api/groups/${groupId}/workflow/execute`, {
     data: { input: input ?? null },
   });
   expect(res.status(), `Execute workflow failed: ${await res.text()}`).toBe(202);
@@ -110,7 +104,7 @@ async function getWorkflowExecutionViaAPI(
   request: APIRequestContext,
   groupId: string,
 ): Promise<WorkflowExecutionView | null> {
-  const res = await request.get(`${apiBaseURL}/api/groups/${groupId}/workflow/execution`);
+  const res = await request.get(`/api/groups/${groupId}/workflow/execution`);
   if (res.status() === 404) return null;
   expect(res.ok()).toBeTruthy();
   return (await res.json()) as WorkflowExecutionView;
@@ -123,7 +117,7 @@ async function submitHitlViaAPI(
   response: string,
 ) {
   const res = await request.post(
-    `${apiBaseURL}/api/groups/${groupId}/workflow/execution/hitl/${nodeId}`,
+    `/api/groups/${groupId}/workflow/execution/hitl/${nodeId}`,
     { data: { response } },
   );
   expect(res.ok(), `Submit HITL failed: ${res.status()} ${await res.text()}`).toBeTruthy();
