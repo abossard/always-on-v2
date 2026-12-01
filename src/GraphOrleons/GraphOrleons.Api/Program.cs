@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using AlwaysOn.Orleans;
 using GraphOrleons.Api;
 using Microsoft.Azure.Cosmos;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Orleans.Dashboard;
 
 var builder = WebApplication.CreateSlimBuilder(args);
@@ -9,7 +10,7 @@ builder.WebHost.UseKestrelHttpsConfiguration();
 builder.AddServiceDefaults();
 
 // Aspire CosmosClient for IGraphStore (camelCase JSON) — separate from Orleans clients
-builder.AddAzureCosmosClient("cosmos", configureClientOptions: options =>
+builder.AddAzureCosmosClient("cosmos", configureSettings: settings => settings.DisableHealthChecks = true, configureClientOptions: options =>
 {
     options.UseSystemTextJsonSerializerWithOptions = new System.Text.Json.JsonSerializerOptions
     {
@@ -25,11 +26,13 @@ builder.AddAzureCosmosClient("cosmos", configureClientOptions: options =>
 });
 
 // Event Hub for event archival
-builder.AddAzureEventHubProducerClient("graphorleons-events");
+builder.AddAzureEventHubProducerClient("graphorleons-events", settings => settings.DisableHealthChecks = true);
 
 // Graph storage services
 builder.Services.AddSingleton<IGraphStore, CosmosGraphStore>();
 builder.Services.AddSingleton<IEventArchive, EventHubEventArchive>();
+builder.Services.AddHealthChecks().AddCheck<GraphStorageHealthCheck>(
+    "graph-storage", timeout: TimeSpan.FromSeconds(3));
 
 // Grain config
 builder.Services.Configure<GrainConfig>(builder.Configuration.GetSection(GrainConfig.Section));
@@ -46,19 +49,21 @@ builder.AddAlwaysOnOrleans(silo =>
     if (string.IsNullOrEmpty(queueConnStr))
         throw new InvalidOperationException("ConnectionStrings:queues is required. Set via Aspire WithReference(queues) or env var ConnectionStrings__queues.");
 
+    var queueClient = queueConnStr.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        ? new Azure.Storage.Queues.QueueServiceClient(new Uri(queueConnStr), new Azure.Identity.DefaultAzureCredential())
+        : new Azure.Storage.Queues.QueueServiceClient(queueConnStr);
+    builder.Services.AddHealthChecks().AddAsyncCheck("tenant-queues", async cancellationToken =>
+    {
+        await foreach (var _ in queueClient.GetQueuesAsync(cancellationToken: cancellationToken).AsPages(pageSizeHint: 1))
+            break;
+        return HealthCheckResult.Healthy();
+    }, timeout: TimeSpan.FromSeconds(3));
+
     silo.AddAzureQueueStreams(StreamConstants.ProviderName, ob =>
     {
         ob.ConfigureAzureQueue(q => q.Configure(o =>
         {
-            if (queueConnStr!.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-            {
-                o.QueueServiceClient = new Azure.Storage.Queues.QueueServiceClient(
-                    new Uri(queueConnStr), new Azure.Identity.DefaultAzureCredential());
-            }
-            else
-            {
-                o.QueueServiceClient = new Azure.Storage.Queues.QueueServiceClient(queueConnStr);
-            }
+            o.QueueServiceClient = queueClient;
             o.QueueNames = ["tenant-stream-0", "tenant-stream-1", "tenant-stream-2", "tenant-stream-3"];
         }));
     });

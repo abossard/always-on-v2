@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace DarkUxChallenge.Api;
 
@@ -403,6 +404,8 @@ public static class StorageExtensions
                         }));
                 }
                 services.AddSingleton<IUserStore, CosmosUserStore>();
+                services.AddHealthChecks().AddCheck<CosmosUserStorageHealthCheck>(
+                    "user-storage", timeout: TimeSpan.FromSeconds(3));
                 break;
 
             default:
@@ -426,5 +429,16 @@ public static class StorageExtensions
 
         if (app.Logger.IsEnabled(LogLevel.Information))
             app.Logger.LogInformation("Cosmos DB initialized: {Database}/{Container}", cosmosOpts.DatabaseName, cosmosOpts.ContainerName);
+    }
+}
+
+public sealed class CosmosUserStorageHealthCheck(CosmosClient client, IOptions<CosmosOptions> options) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        await client.GetContainer(options.Value.DatabaseName, options.Value.ContainerName)
+            .ReadContainerAsync(cancellationToken: cancellationToken);
+        return HealthCheckResult.Healthy();
     }
 }

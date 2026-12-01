@@ -1,7 +1,20 @@
 using System.Net;
 using Microsoft.Azure.Cosmos;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace GraphOrleons.Api;
+
+public sealed class GraphStorageHealthCheck(CosmosClient client, IConfiguration configuration) : IHealthCheck
+{
+    public async Task<HealthCheckResult> CheckHealthAsync(
+        HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        var database = configuration.GetValue("Storage:CosmosDb:Database", "graphorleons")!;
+        var container = configuration.GetValue("Storage:CosmosDb:Container", "graphorleons-models")!;
+        await client.GetContainer(database, container).ReadContainerAsync(cancellationToken: cancellationToken);
+        return HealthCheckResult.Healthy();
+    }
+}
 
 public sealed class CosmosGraphStore : IGraphStore
 {

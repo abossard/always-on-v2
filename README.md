@@ -61,6 +61,16 @@ aspire run --apphost HelloAgents.AppHost
 
 See each app folder (linked from [FEATURES.md](FEATURES.md)) for app-specific notes.
 
+### API health probes
+
+The four APIs expose `/alive` for process liveness and `/health` for readiness. Kubernetes
+uses `/alive` for liveness and `/health` for readiness; Front Door continues to probe
+`/health`. DarkUX checks its user container when Cosmos storage is selected. The Orleans
+APIs check their clustering and grain-state containers, plus the PubSub container when
+configured. HelloAgents and GraphOrleons also check Queue Storage; GraphOrleons checks
+its model container. Event Hubs archival is buffered and is not a readiness dependency,
+and AI availability is not checked. These checks do not replace end-to-end operation tests.
+
 ### Local verification
 
 **Build and .NET tests**
