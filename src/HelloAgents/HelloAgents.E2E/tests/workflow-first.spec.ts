@@ -76,9 +76,11 @@ interface ExecutionListResponse {
 
 interface GroupMessage {
   id: string;
+  groupId: string;
   senderName: string;
   content: string;
   createdAt?: string;
+  hitl?: { executionId: string; nodeId: string; prompt: string; predecessorNodeIds: string[] } | null;
 }
 
 // ─── Helpers ──────────────────────────────────────────────
@@ -590,11 +592,70 @@ test.describe('Workflow-first: execution history endpoint', () => {
 //       data-test-id="hitl-chat-card-prompt"   (shows the configured prompt)
 //       data-test-id="hitl-chat-card-input"    (text input)
 //       data-test-id="hitl-chat-card-submit"   (submit button)
-//   - Submitting the card must POST to the existing
-//     /api/groups/{id}/workflow/execution/hitl/{nodeId} endpoint and
+//   - Submitting the card must POST to the execution-scoped
+//     /api/groups/{id}/executions/{executionId}/hitl/{nodeId} endpoint and
 //     transition the node to 'done'.
 
 test.describe('Workflow-first: HITL prompt cards in chat', () => {
+  test('HITL cards stay bound to their execution and owning group', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const groupName = uid('HITLIdentity');
+    const group = await createGroupViaAPI(request, groupName);
+    const otherGroup = await createGroupViaAPI(request, uid('HITLOther'));
+    const workflow = (input: string) => buildWorkflow(uid('wf-hitl-identity'), 'HITL identity', [
+      { id: 'tool', type: 'tool', toolName: 'calculator', config: { input } },
+      { id: 'review', type: 'hitl', config: { prompt: 'Review this result. Context: keep this text.' } },
+    ], [{ fromNodeId: 'tool', toNodeId: 'review' }]);
+
+    await putWorkflowViaAPI(request, group.id, workflow('2+2'));
+    const first = await executeWorkflowViaAPI(request, group.id);
+    await waitForNodeStatus(request, group.id, 'review', 'awaiting_hitl');
+    await expect.poll(async () => (await getMessagesViaAPI(request, group.id))
+      .some(m => m.hitl?.executionId === first.executionId)).toBe(true);
+    await putWorkflowViaAPI(request, group.id, workflow('7+8'));
+    const second = await executeWorkflowViaAPI(request, group.id);
+    await waitForNodeStatus(request, group.id, 'review', 'awaiting_hitl');
+
+    const executionUrl = (groupId: string, executionId: string) =>
+      `${apiBaseURL}/api/groups/${groupId}/executions/${executionId}`;
+    const wrongRead = await request.get(executionUrl(otherGroup.id, first.executionId));
+    expect([400, 404]).toContain(wrongRead.status());
+    const wrongSubmit = await request.post(`${executionUrl(otherGroup.id, first.executionId)}/hitl/review`, {
+      data: { response: 'wrong group' },
+    });
+    expect([400, 404]).toContain(wrongSubmit.status());
+    const ambiguous = await request.post(`${apiBaseURL}/api/groups/${group.id}/workflow/execution/hitl/review`, {
+      data: { response: 'ambiguous' },
+    });
+    expect([400, 409]).toContain(ambiguous.status());
+
+    await expect.poll(async () => (await getMessagesViaAPI(request, group.id))
+      .some(m => m.hitl?.executionId === second.executionId)).toBe(true);
+    const prompts = (await getMessagesViaAPI(request, group.id)).filter(m => m.hitl);
+    expect(prompts.map(m => [m.groupId, m.hitl!.executionId, m.hitl!.nodeId]))
+      .toEqual([[group.id, first.executionId, 'review'], [group.id, second.executionId, 'review']]);
+    await waitForApp(page);
+    await page.getByText(groupName).click();
+    const cards = page.locator('[data-test-id="hitl-chat-card"]');
+    await expect(cards).toHaveCount(2);
+    const firstCard = cards.first();
+    await expect(firstCard.locator('[data-test-id="hitl-chat-card-prompt"]'))
+      .toHaveText('Review this result. Context: keep this text.');
+    await expect(firstCard.locator('[data-test-id="hitl-predecessor-tool"]')).toContainText('4');
+    await expect(cards.nth(1).locator('[data-test-id="hitl-predecessor-tool"]')).toContainText('15');
+    await firstCard.locator('[data-test-id="hitl-chat-card-input"]').fill('first response');
+    await firstCard.locator('[data-test-id="hitl-chat-card-submit"]').click();
+
+    await expect.poll(async () => {
+      const res = await request.get(executionUrl(group.id, first.executionId));
+      return ((await res.json()) as WorkflowExecutionView).nodeStates.review.status;
+    }).toBe('done');
+    const firstView = await (await request.get(executionUrl(group.id, first.executionId))).json() as WorkflowExecutionView;
+    const secondView = await (await request.get(executionUrl(group.id, second.executionId))).json() as WorkflowExecutionView;
+    expect(firstView.nodeStates.review.result).toBe('first response');
+    expect(secondView.nodeStates.review.status).toBe('awaiting_hitl');
+  });
+
   test('Test 6.1: HITL awaiting message appears in chat stream', async ({ request }) => {
     test.setTimeout(120_000);
 
@@ -699,8 +760,7 @@ test.describe('Workflow-first: HITL prompt cards in chat', () => {
     await waitForApp(page);
     await page.getByText(groupName).click();
 
-    // REQUIRES IMPLEMENTATION: submitting the inline card must call the
-    // existing HITL submit endpoint and transition the node to 'done'.
+    // Submitting the inline card transitions the node to 'done'.
     const card = page.locator('[data-test-id="hitl-chat-card"]').first();
     await expect(card).toBeVisible({ timeout: 30_000 });
 

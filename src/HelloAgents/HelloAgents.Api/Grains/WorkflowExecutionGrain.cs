@@ -172,7 +172,10 @@ public sealed class WorkflowExecutionGrain(
             NodeId = node.Id,
             Node = node,
             GroupId = state.State.GroupId,
-            PredecessorResults = predecessorResults
+            PredecessorResults = predecessorResults,
+            PredecessorNodeIds = [.. state.State.Workflow!.Edges
+                .Where(e => string.Equals(e.ToNodeId, node.Id, StringComparison.Ordinal))
+                .Select(e => e.FromNodeId).Distinct(StringComparer.Ordinal)]
         };
 
         var grainKey = $"{executionId}-{node.Id}";

@@ -94,7 +94,8 @@ public sealed class ChatGroupGrain(
                     EventType = EventType.Message,
                     Content = msg.Content,
                     Timestamp = msg.Timestamp,
-                    GroupId = msg.GroupId
+                    GroupId = msg.GroupId,
+                    Hitl = msg.Hitl
                 });
                 await state.WriteStateAsync();
                 AppMetrics.MessagesTotal.Add(1,
@@ -142,7 +143,7 @@ public sealed class ChatGroupGrain(
         // Persisted messages + ephemeral pending messages (thinking/streaming)
         var messages = state.State.Messages
             .Concat(_pendingMessages.Values)
-            .Select(m => new ChatMessage(m.Id, groupId, m.SenderName, m.SenderEmoji, m.SenderType, m.Content, m.Timestamp, m.EventType))
+            .Select(m => new ChatMessage(m.Id, groupId, m.SenderName, m.SenderEmoji, m.SenderType, m.Content, m.Timestamp, m.EventType, m.Hitl))
             .ToArray();
 
         return Task.FromResult(new ChatGroupDetail(

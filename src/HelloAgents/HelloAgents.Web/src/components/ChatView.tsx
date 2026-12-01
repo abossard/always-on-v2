@@ -15,12 +15,6 @@ interface Props {
   thinkingAgents: Map<string, string>;
 }
 
-function parseHitlMessage(content: string): { nodeId: string; prompt: string } | null {
-  const match = content.match(/\[node=([^\]]+)\]:\s*(.+?)(?:\.\s*Context:|$)/);
-  if (!match) return null;
-  return { nodeId: match[1], prompt: match[2].trim() };
-}
-
 export function ChatView({ groupId, messages, onSendMessage, onStartDiscussion, isDiscussing, isSending, groupName, thinkingAgents }: Props) {
   const [input, setInput] = useState("");
   const [topic, setTopic] = useState("");
@@ -92,22 +86,18 @@ export function ChatView({ groupId, messages, onSendMessage, onStartDiscussion, 
           }
 
           // HITL prompt — render inline interactive card (check before generic System)
-          if (msg.senderName === "HITL") {
-            const parsed = parseHitlMessage(msg.content);
-            if (parsed) {
-              return (
-                <div key={msg.id} className="flex gap-3">
-                  <div className="text-2xl flex-shrink-0 mt-1">🙋</div>
-                  <div className="flex-1 max-w-[75%]">
-                    <HitlChatCard
-                      groupId={groupId}
-                      nodeId={parsed.nodeId}
-                      prompt={parsed.prompt}
-                    />
-                  </div>
+          if (msg.senderType === "System" && msg.groupId === groupId && msg.hitl) {
+            return (
+              <div key={msg.id} className="flex gap-3">
+                <div className="text-2xl flex-shrink-0 mt-1">🙋</div>
+                <div className="flex-1 max-w-[75%]">
+                  <HitlChatCard
+                    groupId={msg.groupId}
+                    hitl={msg.hitl}
+                  />
                 </div>
-              );
-            }
+              </div>
+            );
           }
 
           // System messages (e.g., discuss trigger) — centered

@@ -58,7 +58,17 @@ public sealed record ChatMessage(
     [property: Id(4)] SenderType SenderType,
     [property: Id(5)] string Content,
     [property: Id(6)] DateTimeOffset Timestamp,
-    [property: Id(7)] EventType EventType = EventType.Message);
+    [property: Id(7)] EventType EventType = EventType.Message,
+    [property: Id(8)] HitlPrompt? Hitl = null);
+
+#pragma warning disable CA1819 // Orleans [GenerateSerializer] records require concrete array types
+[GenerateSerializer]
+public sealed record HitlPrompt(
+    [property: Id(0)] string ExecutionId,
+    [property: Id(1)] string NodeId,
+    [property: Id(2)] string Prompt,
+    [property: Id(3)] string[] PredecessorNodeIds);
+#pragma warning restore CA1819
 
 /// <summary>Result published by LlmIntentGrain to the agent stream.</summary>
 [GenerateSerializer]
@@ -147,6 +157,7 @@ public sealed class ChatMessageState
     [Id(5)] public DateTimeOffset Timestamp { get; set; }
     [Id(6)] public EventType EventType { get; set; } = EventType.Message;
     [Id(7)] public string GroupId { get; set; } = "";
+    [Id(8)] public HitlPrompt? Hitl { get; set; }
 }
 
 [GenerateSerializer]
@@ -296,6 +307,9 @@ public sealed record WorkflowNodeExecutionRequest
 #pragma warning disable CA2227 // Orleans serialization requires mutable dictionary
     [Id(4)] public Dictionary<string, string?> PredecessorResults { get; init; } = new();
 #pragma warning restore CA2227
+#pragma warning disable CA1819 // Orleans [GenerateSerializer] records require concrete array types
+    [Id(5)] public string[] PredecessorNodeIds { get; init; } = [];
+#pragma warning restore CA1819
 }
 
 [GenerateSerializer]

@@ -141,8 +141,8 @@ export async function getWorkflowExecution(groupId: string): Promise<WorkflowExe
   return res.json();
 }
 
-export async function submitHitlResponse(groupId: string, nodeId: string, response: string): Promise<void> {
-  const res = await fetch(`${API_BASE}/api/groups/${groupId}/workflow/execution/hitl/${nodeId}`, {
+export async function submitHitlResponse(groupId: string, executionId: string, nodeId: string, response: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/groups/${encodeURIComponent(groupId)}/executions/${encodeURIComponent(executionId)}/hitl/${encodeURIComponent(nodeId)}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ response }),
