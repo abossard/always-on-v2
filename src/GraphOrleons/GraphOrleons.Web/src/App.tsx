@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { TenantSelector } from './components/TenantSelector';
 import { GraphView } from './components/GraphView';
 import { EventTools } from './components/EventTools';
@@ -8,16 +8,38 @@ import type { GraphSnapshot, MergedProperty } from './types';
 
 const BASE = '/api';
 
+interface TenantViewState {
+  selectedTenant: string | null;
+  epoch: symbol;
+  graph: GraphSnapshot;
+  componentPayloads: Record<string, MergedProperty[]>;
+  connected: boolean;
+  originRegion: string | null;
+  selectedNode: string | null;
+  flashedComponents: Set<string>;
+}
+
+function createTenantView(selectedTenant: string | null): TenantViewState {
+  return {
+    selectedTenant,
+    epoch: Symbol(),
+    graph: { modelId: '', components: [], edges: [] },
+    componentPayloads: {},
+    connected: false,
+    originRegion: null,
+    selectedNode: null,
+    flashedComponents: new Set(),
+  };
+}
+
 export default function App() {
   const [tenants, setTenants] = useState<string[]>([]);
-  const [selectedTenant, setSelectedTenant] = useState<string | null>(null);
-  const [graph, setGraph] = useState<GraphSnapshot>({ modelId: '', components: [], edges: [] });
-  const [componentPayloads, setComponentPayloads] = useState<Record<string, MergedProperty[]>>({});
-  const [connected, setConnected] = useState(false);
-  const [originRegion, setOriginRegion] = useState<string | null>(null);
-  const [selectedNode, setSelectedNode] = useState<string | null>(null);
-  const [flashedComponents, setFlashedComponents] = useState<Set<string>>(new Set());
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const [view, setView] = useState(() => createTenantView(null));
+  const { selectedTenant, epoch, graph, componentPayloads, connected, originRegion, selectedNode, flashedComponents } = view;
+
+  const setSelectedTenant = useCallback((tenant: string | null) => {
+    setView(prev => prev.selectedTenant === tenant ? prev : createTenantView(tenant));
+  }, []);
 
   // Fetch tenants on mount + after sending events
   const refreshTenants = useCallback(async () => {
@@ -29,62 +51,69 @@ export default function App() {
 
   // SSE subscription — connect when tenant is selected, disconnect on deselect
   useEffect(() => {
-    if (!selectedTenant) {
-      setGraph({ modelId: '', components: [], edges: [] });
-      setComponentPayloads({});
-      setConnected(false);
-      setOriginRegion(null);
-      return;
-    }
+    if (!selectedTenant) return;
+
+    let active = true;
+    const flashTimers = new Set<ReturnType<typeof setTimeout>>();
+    const updateView = (update: (prev: TenantViewState) => TenantViewState) => {
+      if (!active) return;
+      setView(prev => active && prev.epoch === epoch ? update(prev) : prev);
+    };
 
     const url = `${BASE}/tenants/${encodeURIComponent(selectedTenant)}/stream`;
     console.log(`[SSE] Subscribing to tenant "${selectedTenant}" → ${url}`);
     const es = new EventSource(url);
-    eventSourceRef.current = es;
 
     es.addEventListener('origin', (e) => {
-      if (e.data) setOriginRegion(e.data);
+      if (e.data) updateView(prev => ({ ...prev, originRegion: e.data }));
     });
 
     es.addEventListener('model', (e) => {
+      if (!active) return;
       const data = JSON.parse(e.data) as GraphSnapshot;
       console.log(`[SSE] model event: ${data.components.length} components, ${data.edges.length} edges`);
-      setGraph(data);
+      updateView(prev => ({ ...prev, graph: data }));
     });
 
     es.addEventListener('component', (e) => {
+      if (!active) return;
       const data = JSON.parse(e.data) as { name: string; properties: MergedProperty[] };
       if (data.name) {
         console.log(`[SSE] component event: "${data.name}" (${data.properties?.length ?? 0} props)`);
-        setComponentPayloads(prev => ({ ...prev, [data.name]: data.properties ?? [] }));
-        setFlashedComponents(prev => new Set(prev).add(data.name));
-        setTimeout(() => {
-          setFlashedComponents(prev => {
-            const next = new Set(prev);
+        updateView(prev => ({
+          ...prev,
+          componentPayloads: { ...prev.componentPayloads, [data.name]: data.properties ?? [] },
+          flashedComponents: new Set(prev.flashedComponents).add(data.name),
+        }));
+        const timer = setTimeout(() => {
+          flashTimers.delete(timer);
+          updateView(prev => {
+            const next = new Set(prev.flashedComponents);
             next.delete(data.name);
-            return next;
+            return { ...prev, flashedComponents: next };
           });
         }, 10000);
+        flashTimers.add(timer);
       }
     });
 
     es.addEventListener('ready', () => {
       console.log(`[SSE] Initial dump complete for "${selectedTenant}" — stream live`);
-      setConnected(true);
+      updateView(prev => ({ ...prev, connected: true }));
     });
 
     es.onerror = () => {
       console.warn(`[SSE] Connection error for "${selectedTenant}"`);
-      setConnected(false);
+      updateView(prev => ({ ...prev, connected: false }));
     };
 
     return () => {
       console.log(`[SSE] Unsubscribing from tenant "${selectedTenant}"`);
+      active = false;
       es.close();
-      eventSourceRef.current = null;
-      setConnected(false);
+      flashTimers.forEach(clearTimeout);
     };
-  }, [selectedTenant]);
+  }, [selectedTenant, epoch]);
 
   const handleSent = useCallback(() => {
     refreshTenants();
@@ -133,6 +162,7 @@ export default function App() {
           </div>
           <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
             <PayloadSender
+              key={selectedTenant}
               tenant={selectedTenant}
               components={graph.components}
               componentPayloads={componentPayloads}
@@ -144,7 +174,7 @@ export default function App() {
 
         {/* Main content */}
         <main className="min-h-0 flex-1">
-          <GraphView graph={graph} selectedTenant={selectedTenant} componentPayloads={componentPayloads} flashedComponents={flashedComponents} selectedNode={selectedNode} onNodeSelect={setSelectedNode} />
+          <GraphView key={selectedTenant} graph={graph} selectedTenant={selectedTenant} componentPayloads={componentPayloads} flashedComponents={flashedComponents} selectedNode={selectedNode} onNodeSelect={node => setView(prev => ({ ...prev, selectedNode: node }))} />
         </main>
       </div>
     </div>

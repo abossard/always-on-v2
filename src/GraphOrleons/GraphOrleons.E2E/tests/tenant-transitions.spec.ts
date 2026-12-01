@@ -94,6 +94,19 @@ test('empty tenant clears the previous graph, payload, selection, flash and orig
   await expect(page.getByTestId('instrument-item')).not.toHaveClass(/bg-green-100|bg-teal-50/);
   await expect(page.getByTestId('payload-component-select')).toHaveValue('');
   await expect(page.getByTestId('payload-value-input').first()).not.toHaveValue('tenant-a-value');
+
+  await emit(page, empty, 'origin', 'region-b');
+  await emit(page, empty, 'component', {
+    name: 'monitor',
+    properties: [{ name: 'status', value: 'tenant-b-value', lastUpdated: '2026-01-01T00:00:00Z' }],
+  });
+  await emit(page, empty, 'error');
+  await expect(page.getByTestId('connection-status')).toHaveText('○ Connecting…');
+  await emit(page, empty, 'ready');
+  await expect(page.getByTestId('connection-status')).toHaveText('● Live (region-b)');
+  await page.getByTestId('instrument-item').click();
+  await expect(page.getByTestId('payload-panel')).toContainText('tenant-b-value');
+  await expect(page.getByTestId('payload-panel')).not.toContainText('tenant-a-value');
 });
 
 test('empty tenant ignores closed stream callbacks, including after reselecting a tenant', async ({ page }) => {
