@@ -30,8 +30,8 @@ async function api<T>(path: string, options?: RequestInit): Promise<T> {
 
 export const listGroups = () => api<ChatGroupSummary[]>("/api/groups");
 
-export const getGroup = (id: string) =>
-  api<ChatGroupDetail>(`/api/groups/${id}`);
+export const getGroup = (id: string, signal?: AbortSignal) =>
+  api<ChatGroupDetail>(`/api/groups/${id}`, { signal });
 
 export const createGroup = (req: CreateGroupRequest) =>
   api<ChatGroupDetail>("/api/groups", {
@@ -46,8 +46,8 @@ export const deleteGroup = (id: string) =>
 
 export const listAgents = () => api<AgentInfo[]>("/api/agents");
 
-export const getAgent = (id: string) =>
-  api<AgentInfo>(`/api/agents/${id}`);
+export const getAgent = (id: string, signal?: AbortSignal) =>
+  api<AgentInfo>(`/api/agents/${id}`, { signal });
 
 export const createAgent = (req: CreateAgentRequest) =>
   api<AgentInfo>("/api/agents", {
@@ -134,8 +134,8 @@ export async function executeWorkflow(groupId: string, input?: string): Promise<
   });
 }
 
-export async function getWorkflowExecution(groupId: string): Promise<WorkflowExecution | null> {
-  const res = await fetch(`${API_BASE}/api/groups/${groupId}/workflow/execution`);
+export async function getWorkflowExecution(groupId: string, signal?: AbortSignal): Promise<WorkflowExecution | null> {
+  const res = await fetch(`${API_BASE}/api/groups/${groupId}/workflow/execution`, { signal });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text().catch(() => "")}`);
   return res.json();

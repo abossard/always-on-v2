@@ -229,21 +229,19 @@ public static class AgentEndpoints
                 StreamId.Create("group", id));
 
             var ct = context.RequestAborted;
-            var channel = Channel.CreateBounded<ChatMessage>(new BoundedChannelOptions(100)
-            {
-                FullMode = BoundedChannelFullMode.DropOldest,
-                SingleReader = true,
-                SingleWriter = false
-            });
+            var channel = CreateStreamChannel();
 
             var handle = await stream.SubscribeAsync(
-                async (msg, _) =>
+                (msg, _) =>
                 {
-                    await channel.Writer.WriteAsync(msg);
+                    EnqueueStreamMessage(channel.Writer, context, msg);
+                    return Task.CompletedTask;
                 });
 
             try
             {
+                await context.Response.StartAsync(ct);
+                await context.Response.Body.FlushAsync(ct);
                 var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
                 await foreach (var message in channel.Reader.ReadAllAsync(ct))
                 {
@@ -258,6 +256,20 @@ public static class AgentEndpoints
                 await handle.UnsubscribeAsync();
             }
         });
+    }
+
+    internal static Channel<ChatMessage> CreateStreamChannel() =>
+        Channel.CreateBounded<ChatMessage>(new BoundedChannelOptions(100)
+        {
+            FullMode = BoundedChannelFullMode.Wait,
+            SingleReader = true,
+            SingleWriter = false
+        });
+
+    internal static void EnqueueStreamMessage(ChannelWriter<ChatMessage> writer, HttpContext context, ChatMessage message)
+    {
+        if (!writer.TryWrite(message))
+            context.Abort();
     }
 
     // ─── AI Orchestrator ───────────────────────────────────

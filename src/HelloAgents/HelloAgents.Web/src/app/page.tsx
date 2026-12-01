@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { GroupList } from "@/components/GroupList";
 import { ChatView } from "@/components/ChatView";
 import { AgentRoster } from "@/components/AgentRoster";
@@ -27,17 +27,21 @@ export default function HomePage() {
   const [thinkingAgents, setThinkingAgents] = useState<Map<string, string>>(new Map());
   const [view, setView] = useState<"chat" | "workflow">("chat");
   const [hasWorkflow, setHasWorkflow] = useState(false);
+  const selectedGroupRef = useRef<string | null>(null);
+  const snapshotVersionRef = useRef(0);
 
   const handleSelectGroup = useCallback((id: string | null) => {
     if (id === selectedGroupId) return;
+    selectedGroupRef.current = id;
+    snapshotVersionRef.current++;
     setSelectedGroupId(id);
     setThinkingAgents(new Map());
     setIsLoadingGroup(id !== null);
+    setGroupDetail(null);
+    setMessages([]);
+    setGroupAgents([]);
+    setStreamEvents([]);
     if (!id) {
-      setGroupDetail(null);
-      setMessages([]);
-      setGroupAgents([]);
-      setStreamEvents([]);
       setHasWorkflow(false);
       setView("chat");
     }
@@ -59,35 +63,52 @@ export default function HomePage() {
     api.listAgents().then(setAllAgents).catch((err) => console.error("[Agents] Failed to load:", err));
   }, []);
 
-  // Fetch group detail when selected
+  const refreshGroupSnapshot = useCallback(async (id: string, signal?: AbortSignal) => {
+    const version = ++snapshotVersionRef.current;
+    const detail = await api.getGroup(id, signal);
+    const agents = await Promise.all(detail.agents.map(a => api.getAgent(a.id, signal)));
+    if (signal?.aborted || selectedGroupRef.current !== id || version !== snapshotVersionRef.current) return;
+
+    setGroupDetail(detail);
+    setGroupAgents(agents.filter(Boolean) as AgentInfo[]);
+    setMessages((prev) => {
+      const merged = new Map(prev.map(m => [m.id, m]));
+      for (const message of detail.messages) {
+        if (message.eventType !== "Thinking" && message.eventType !== "Streaming") {
+          merged.set(message.id, message);
+        }
+      }
+      return [...merged.values()].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    });
+    setIsLoadingGroup(false);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    const controller = new AbortController();
+    refreshGroupSnapshot(selectedGroupId, controller.signal).catch((err) => {
+      if (!controller.signal.aborted) {
+        console.error("[Group] Failed to load:", err);
+        setIsLoadingGroup(false);
+      }
+    });
+    return () => controller.abort();
+  }, [selectedGroupId, refreshGroupSnapshot]);
+
+  // Fetch the workflow definition when selected
   useEffect(() => {
     if (!selectedGroupId) return;
 
+    let cancelled = false;
     api.getWorkflow(selectedGroupId)
-      .then((wf) => setHasWorkflow(!!wf && (wf.nodes.length > 1 || !wf.id.startsWith("system:"))))
-      .catch((err) => { console.error("[Workflow] Failed to load:", err); setHasWorkflow(false); });
-    api.getGroup(selectedGroupId).then(async (detail) => {
-      setGroupDetail(detail);
-      // Separate persisted messages from ephemeral pending messages (thinking/streaming)
-      const pending = new Map<string, string>();
-      const history: ChatMessage[] = [];
-      for (const m of detail.messages) {
-        if (m.eventType === "Thinking") pending.set(m.senderName, "");
-        else if (m.eventType === "Streaming") pending.set(m.senderName, m.content);
-        else history.push(m);
-      }
-      setMessages(history);
-      setThinkingAgents(pending);
-      const agents = await Promise.all(
-        detail.agents.map(a => api.getAgent(a.id))
-      );
-      setGroupAgents(agents.filter(Boolean) as AgentInfo[]);
-      setIsLoadingGroup(false);
-    }).catch((err) => { console.error("[Group] Failed to load:", err); setIsLoadingGroup(false); });
+      .then((wf) => { if (!cancelled) setHasWorkflow(!!wf && (wf.nodes.length > 1 || !wf.id.startsWith("system:"))); })
+      .catch((err) => { if (!cancelled) { console.error("[Workflow] Failed to load:", err); setHasWorkflow(false); } });
+    return () => { cancelled = true; };
   }, [selectedGroupId]);
 
   // SSE for real-time messages
   useEventSource(selectedGroupId, (msg) => {
+    if (msg.groupId !== selectedGroupRef.current) return;
     // Track stream events for diagnostics
     setStreamEvents((prev) => [...prev.slice(-49), msg]);
 
@@ -120,18 +141,13 @@ export default function HomePage() {
     // Auto-refresh agent roster on join/leave events
     if (msg.eventType === "AgentJoined" || msg.eventType === "AgentLeft") {
       if (selectedGroupId) {
-        api.getGroup(selectedGroupId).then(async (detail) => {
-          setGroupDetail(detail);
-          const agents = await Promise.all(
-            detail.agents.map(a => api.getAgent(a.id))
-          );
-          setGroupAgents(agents.filter(Boolean) as AgentInfo[]);
-        }).catch((err) => console.error("[SSE] Failed to refresh after join/leave:", err));
+        refreshGroupSnapshot(selectedGroupId).catch((err) => console.error("[SSE] Failed to refresh after join/leave:", err));
         refreshGroups();
         refreshAgents();
       }
     }
-  });
+  }, (signal) => selectedGroupId ? refreshGroupSnapshot(selectedGroupId, signal) : undefined,
+  () => setThinkingAgents(new Map()));
 
   // Refresh all data (called by orchestrator after actions)
   const refreshAll = useCallback(async () => {
@@ -139,19 +155,15 @@ export default function HomePage() {
     await refreshAgents();
     if (selectedGroupId) {
       try {
-        const detail = await api.getGroup(selectedGroupId);
-        setGroupDetail(detail);
-        setMessages(detail.messages);
-        const agents = await Promise.all(
-          detail.agents.map(a => api.getAgent(a.id))
-        );
-        setGroupAgents(agents.filter(Boolean) as AgentInfo[]);
+        await refreshGroupSnapshot(selectedGroupId);
       } catch (err) {
-        console.debug("[Refresh] Group may have been deleted:", err);
-        handleSelectGroup(null);
+        if (selectedGroupRef.current === selectedGroupId) {
+          console.debug("[Refresh] Group may have been deleted:", err);
+          handleSelectGroup(null);
+        }
       }
     }
-  }, [refreshGroups, refreshAgents, selectedGroupId, handleSelectGroup]);
+  }, [refreshGroups, refreshAgents, selectedGroupId, handleSelectGroup, refreshGroupSnapshot]);
 
   // ─── Handlers ───────────────────────────────────────────
 
@@ -173,6 +185,7 @@ export default function HomePage() {
     try {
       const msg = await api.sendMessage(selectedGroupId, { senderName: "You", content });
       setMessages((prev) => {
+        if (selectedGroupRef.current !== msg.groupId) return prev;
         if (prev.some((m) => m.id === msg.id)) return prev;
         return [...prev, msg];
       });
