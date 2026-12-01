@@ -103,6 +103,7 @@ else
 builder.Services.AddSingleton<ChatClientFactory>();
 builder.Services.AddScoped<OrchestratorService>();
 builder.Services.AddScoped<GroupLifecycleService>();
+builder.Services.AddScoped<UserMessageIngress>();
 
 // Workflow tools (resolved by name in ToolExecutorGrain)
 builder.Services.AddSingleton<HelloAgents.Api.Tools.ITool, HelloAgents.Api.Tools.RandomNumberTool>();

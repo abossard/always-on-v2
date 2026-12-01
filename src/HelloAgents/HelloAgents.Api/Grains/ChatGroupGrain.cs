@@ -198,12 +198,14 @@ public sealed class ChatGroupGrain(
 
     public async Task<string?> RaiseEventAsync(string? messageContent)
     {
-        if (!state.State.Initialized) return null;
+        if (!state.State.Initialized)
+            throw new InvalidOperationException($"Group '{this.GetPrimaryKeyString()}' not initialized.");
 
         var wf = state.State.Workflow ?? WorkflowDefaults.DefaultAnswer();
 
         var hasUserMessageTrigger = wf.Triggers.Any(t => string.Equals(t.Type, "user-message", StringComparison.Ordinal));
-        if (!hasUserMessageTrigger) return null;
+        if (!hasUserMessageTrigger)
+            throw new InvalidOperationException("The group workflow has no user-message trigger.");
 
         if ((wf.Concurrency ?? "serial") == "serial" && state.State.ActiveExecutionIds.Count > 0)
         {
@@ -214,6 +216,11 @@ public sealed class ChatGroupGrain(
             return null;
         }
 
+        return await StartTriggeredWorkflowAsync(wf, messageContent);
+    }
+
+    private async Task<string> StartTriggeredWorkflowAsync(WorkflowDefinition wf, string? messageContent)
+    {
         var groupId = this.GetPrimaryKeyString();
         var executionId = $"{groupId}-wf-{Guid.NewGuid().ToString("N")[..8]}";
 
@@ -250,9 +257,7 @@ public sealed class ChatGroupGrain(
         {
             var next = state.State.PendingEventQueue[0];
             state.State.PendingEventQueue.RemoveAt(0);
-            await state.WriteStateAsync();
-            // Fire-and-forget: start the queued execution
-            _ = RaiseEventAsync(next);
+            await StartTriggeredWorkflowAsync(state.State.Workflow ?? WorkflowDefaults.DefaultAnswer(), next);
         }
     }
 
