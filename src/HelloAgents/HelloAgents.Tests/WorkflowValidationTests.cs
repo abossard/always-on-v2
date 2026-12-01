@@ -1,9 +1,40 @@
 using HelloAgents.Api;
+using HelloAgents.Api.Grains;
+using Microsoft.Extensions.Logging.Abstractions;
+using Orleans.Runtime;
 
 namespace HelloAgents.Tests;
 
 public class WorkflowValidationTests
 {
+    [Test]
+    public async Task GrainRejectsInvalidWorkflowWithoutWritingState()
+    {
+        var storage = new TestPersistentState();
+        var grain = new ChatGroupGrain(storage, NullLogger<ChatGroupGrain>.Instance);
+        var original = WorkflowDefaults.DefaultAnswer();
+        storage.State.Workflow = original;
+        storage.State.WorkflowVersion = 3;
+        var invalid = original with
+        {
+            Nodes = [original.Nodes[0], original.Nodes[0]]
+        };
+
+        var errors = await grain.SetWorkflowAsync(invalid);
+
+        await Assert.That(errors.ContainsKey("Workflow.Nodes[1].Id")).IsTrue();
+        await Assert.That(storage.Writes).IsEqualTo(0);
+        await Assert.That(storage.State.Workflow).IsEqualTo(original);
+        await Assert.That(storage.State.WorkflowVersion).IsEqualTo(3);
+        await Assert.That(storage.State.ActiveExecutionIds.Count).IsEqualTo(0);
+        await Assert.That(storage.State.ExecutionHistory.Count).IsEqualTo(0);
+
+        errors = await grain.SetWorkflowAsync(original);
+        await Assert.That(errors.Count).IsEqualTo(0);
+        await Assert.That(storage.Writes).IsEqualTo(1);
+        await Assert.That(storage.State.WorkflowVersion).IsEqualTo(4);
+    }
+
     [Test]
     public async Task ValidatesGraphsAndSupportedSchema()
     {
@@ -56,5 +87,20 @@ public class WorkflowValidationTests
 
         foreach (var (workflow, field) in cases)
             await Assert.That(WorkflowValidation.Validate(workflow).ContainsKey(field)).IsTrue();
+    }
+
+    private sealed class TestPersistentState : IPersistentState<ChatGroupGrainState>
+    {
+        public ChatGroupGrainState State { get; set; } = new() { Initialized = true };
+        public string? Etag => null;
+        public bool RecordExists => true;
+        public int Writes { get; private set; }
+        public Task ClearStateAsync() => Task.CompletedTask;
+        public Task ReadStateAsync() => Task.CompletedTask;
+        public Task WriteStateAsync()
+        {
+            Writes++;
+            return Task.CompletedTask;
+        }
     }
 }
