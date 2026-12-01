@@ -99,7 +99,15 @@ else if (tool === 'kubectl') {
     const ns = value('-n');
     for (const image of ${JSON.stringify(images)}) if (image === ns || image === ns + '-web') console.log('deployment.apps/' + image);
   }
-} else if (tool === 'curl') process.stdout.write('200');
+} else if (tool === 'curl') {
+  const url = args[args.length - 1];
+  if (url.endsWith('/health')) {
+    const statuses = (process.env.HOOK_HEALTH_STATUSES || '200').split(',');
+    const attempts = fs.readFileSync(path.join(root, 'calls.jsonl'), 'utf8').trim().split('\\n')
+      .map(JSON.parse).filter(call => call.tool === 'curl' && call.args[call.args.length - 1] === url).length;
+    process.stdout.write(statuses[Math.min(attempts - 1, statuses.length - 1)]);
+  } else process.stdout.write(process.env.HOOK_ROOT_STATUS || '200');
+}
 else if (tool === 'npx') process.exit(fail === 'generate' ? 22 : 0);
 else if (tool === 'npm') throw Error('Installed dependencies must not be restored');
 else if (tool === 'publisher' || tool === 'discovery') {
@@ -252,6 +260,30 @@ for (const fail of ['', 'publisher', 'helloagents-web', 'duplicate']) {
     },
   }));
 }
+for (const rootStatus of ['200', '301', '302']) {
+  test(`postdeploy rejects unhealthy API despite root ${rootStatus}`, () => fixture('postdeploy', {
+    env: { appEndpoints: JSON.stringify([endpoints[0]]), HOOK_HEALTH_STATUSES: '503', HOOK_ROOT_STATUS: rootStatus },
+    failure: true,
+    check: ({ calls, effects, output }) => {
+      const requests = calls.filter(call => call.tool === 'curl');
+      assert.equal(requests.length, 10);
+      assert.ok(requests.every(call => call.args.at(-1) === `${endpoints[0].frontDoorUrl}/health`));
+      assert.match(output, /503 \(unhealthy after retries\)/);
+      assert.match(output, /Health pending: 1/);
+      assert.equal(effects.length, 0);
+    },
+  }));
+}
+test('postdeploy retries health until HTTP 200', () => fixture('postdeploy', {
+  env: { appEndpoints: JSON.stringify([endpoints[0]]), HOOK_HEALTH_STATUSES: '503,302,200' },
+  check: ({ calls, output }) => {
+    const requests = calls.filter(call => call.tool === 'curl');
+    assert.equal(requests.length, 3);
+    assert.ok(requests.every(call => call.args.at(-1) === `${endpoints[0].frontDoorUrl}/health`));
+    assert.match(output, /Health OK: 1/);
+    assert.match(output, /Health pending: 0/);
+  },
+}));
 for (const state of [{ IMAGE_TAG: '' }, { IMAGE_SOURCE_HASH: '' }, { IMAGE_TAG: '1792212523-12345678-dirty-bbbbbbbbbbbb' }]) {
   test(`postdeploy rejects missing/stale attribution ${JSON.stringify(state)}`, () => fixture('postdeploy', {
     state, failure: true, check: ({ calls }) => assert.ok(!calls.some(call => call.tool === 'kubectl' || call.tool === 'az' && call.args[0] === 'aks')),
