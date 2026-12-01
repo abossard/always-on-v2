@@ -49,11 +49,11 @@ public static class AppMetrics
     {
         Meter.CreateObservableGauge("helloagents.groups.active",
             () => Volatile.Read(ref _activeGroups),
-            description: "Current active groups");
+            description: "Active groups in the registry hosted by this process; sum across API pods");
 
         Meter.CreateObservableGauge("helloagents.agents.active",
             () => Volatile.Read(ref _activeAgents),
-            description: "Current active agents");
+            description: "Active agents in the registry hosted by this process; sum across API pods");
     }
 
     public static void SetActiveGroups(int count) => Interlocked.Exchange(ref _activeGroups, count);

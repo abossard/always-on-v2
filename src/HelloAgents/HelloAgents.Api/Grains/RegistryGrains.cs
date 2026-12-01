@@ -6,6 +6,18 @@ public sealed class GroupRegistryGrain(
     [PersistentState("groupregistry", "Default")] IPersistentState<RegistryGrainState> state)
     : Grain, IGroupRegistryGrain
 {
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        AppMetrics.SetActiveGroups(state.State.Entries.Count);
+        return base.OnActivateAsync(cancellationToken);
+    }
+
+    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        AppMetrics.SetActiveGroups(0);
+        return base.OnDeactivateAsync(reason, cancellationToken);
+    }
+
     public async Task RegisterAsync(string id, string name)
     {
         state.State.Entries[id] = name;
@@ -30,6 +42,18 @@ public sealed class AgentRegistryGrain(
     [PersistentState("agentregistry", "Default")] IPersistentState<RegistryGrainState> state)
     : Grain, IAgentRegistryGrain
 {
+    public override Task OnActivateAsync(CancellationToken cancellationToken)
+    {
+        AppMetrics.SetActiveAgents(state.State.Entries.Count);
+        return base.OnActivateAsync(cancellationToken);
+    }
+
+    public override Task OnDeactivateAsync(DeactivationReason reason, CancellationToken cancellationToken)
+    {
+        AppMetrics.SetActiveAgents(0);
+        return base.OnDeactivateAsync(reason, cancellationToken);
+    }
+
     public async Task RegisterAsync(string id, string name)
     {
         state.State.Entries[id] = name;
