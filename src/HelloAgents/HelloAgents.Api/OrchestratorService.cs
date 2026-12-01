@@ -15,6 +15,7 @@ public sealed class OrchestratorService(
     IGrainFactory grainFactory,
     IClusterClient clusterClient,
     GroupLifecycleService groupLifecycle,
+    UserMessageIngress messageIngress,
     DeploymentRegistry deploymentRegistry,
     ILogger<OrchestratorService> logger)
 {
@@ -23,7 +24,7 @@ public sealed class OrchestratorService(
         var tools = CreateTools();
 
         var functionClient = new ChatClientBuilder(chatClient)
-            .UseFunctionInvocation()
+            .UseFunctionInvocation(configure: client => client.MaximumConsecutiveErrorsPerRequest = 0)
             .Build();
 
         var availableDeployments = string.Join(", ", deploymentRegistry.Deployments.Select(d => d.Name));
@@ -386,18 +387,7 @@ public sealed class OrchestratorService(
         if (groupId is null)
             return $"Error: group '{groupName}' not found.";
 
-        var streamProvider = clusterClient.GetStreamProvider("ChatMessages");
-        var stream = streamProvider.GetStream<ChatMessage>(
-            StreamId.Create("group", groupId));
-
-        await stream.OnNextAsync(new ChatMessage(
-            Guid.NewGuid().ToString("N"),
-            groupId,
-            "User",
-            "👤",
-            SenderType.User,
-            message,
-            DateTimeOffset.UtcNow));
+        await messageIngress.SendAsync(groupId, "User", message);
 
         return $"Sent message to group '{groupName}'. Agents will respond autonomously.";
     }

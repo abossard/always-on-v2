@@ -140,6 +140,49 @@ public abstract class WorkflowFirstTests(HttpClient client)
     // ─── Group 3: Message Triggers Execution ─────────────────
 
     [Test]
+    [Timeout(60_000)]
+    public async Task SuccessfulMessageHasAdmittedExecution(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var group = await _api.CreateGroup("Admission Group", "message admission");
+
+        (await _api.SendMessage(group.Id, "User", "Admit this message")).EnsureSuccessStatusCode();
+
+        var executions = await _api.GetExecutions(group.Id);
+        await Assert.That(executions).IsNotNull();
+        await Assert.That(executions!.Active.Length + executions.History.Length).IsEqualTo(1);
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task MessageToMissingGroupIsNotAcknowledged(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var response = await _api.SendMessage(Guid.NewGuid().ToString("N"), "User", "No group");
+
+        await Assert.That(response.IsSuccessStatusCode).IsFalse();
+    }
+
+    [Test]
+    [Timeout(60_000)]
+    public async Task MessageWithoutUserTriggerIsNotAcknowledged(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var group = await _api.CreateGroup("No Trigger Group", "message admission");
+        var workflow = new WorkflowDefinition
+        {
+            Id = "no-trigger",
+            Name = "No trigger",
+            Nodes = [new WorkflowNode { Id = "broadcast", Type = "broadcast" }],
+            Edges = []
+        };
+        (await _api.SetWorkflow(group.Id, workflow)).EnsureSuccessStatusCode();
+
+        var response = await _api.SendMessage(group.Id, "User", "No trigger");
+        await Assert.That(response.IsSuccessStatusCode).IsFalse();
+    }
+
+    [Test]
     [Timeout(120_000)]
     public async Task SendMessageCreatesExecution(CancellationToken cancellationToken)
     {

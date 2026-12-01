@@ -169,30 +169,12 @@ public static class AgentEndpoints
 
     private static void MapChatEndpoints(this WebApplication app)
     {
-        // Publish user message directly to the group stream
-        app.MapPost(Routes.GroupMessagesTemplate, async (string id, SendMessageRequest request, IClusterClient clusterClient) =>
+        app.MapPost(Routes.GroupMessagesTemplate, async (string id, SendMessageRequest request, UserMessageIngress ingress) =>
         {
             if (string.IsNullOrWhiteSpace(request.Content))
                 return Results.BadRequest("Content is required.");
 
-            var streamProvider = clusterClient.GetStreamProvider("ChatMessages");
-            var stream = streamProvider.GetStream<ChatMessage>(
-                StreamId.Create("group", id));
-
-            var message = new ChatMessage(
-                Guid.NewGuid().ToString("N"),
-                id,
-                request.SenderName ?? "Anonymous",
-                "👤",
-                SenderType.User,
-                request.Content,
-                DateTimeOffset.UtcNow);
-
-            await stream.OnNextAsync(message);
-
-            var group = clusterClient.GetGrain<IChatGroupGrain>(id);
-            _ = group.RaiseEventAsync(message.Content);
-
+            var message = await ingress.SendAsync(id, request.SenderName ?? "Anonymous", request.Content);
             return Results.Ok(message);
         });
 
