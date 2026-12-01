@@ -1,11 +1,5 @@
 import { test, expect } from '@playwright/test';
 
-// API base URL: in local mode, Aspire injects services__api__http__0.
-// In production mode, API is at the same origin as the web (or a known URL).
-const apiBaseURL = process.env.services__api__http__0
-  ?? process.env.PRODUCTION_API_URL
-  ?? 'http://localhost:5100';
-
 // ─── Helpers ───────────────────────────────────────────────
 
 let counter = 0;
@@ -19,7 +13,7 @@ async function waitForApp(page: import('@playwright/test').Page) {
 }
 
 async function createGroupViaAPI(request: import('@playwright/test').APIRequestContext, name: string, description = '') {
-  const res = await request.post(`${apiBaseURL}/api/groups`, {
+  const res = await request.post(`/api/groups`, {
     data: { name, description },
   });
   expect(res.status()).toBe(201);
@@ -27,7 +21,7 @@ async function createGroupViaAPI(request: import('@playwright/test').APIRequestC
 }
 
 async function createAgentViaAPI(request: import('@playwright/test').APIRequestContext, name: string, persona: string, emoji: string) {
-  const res = await request.post(`${apiBaseURL}/api/agents`, {
+  const res = await request.post(`/api/agents`, {
     data: { name, personaDescription: persona, avatarEmoji: emoji },
   });
   expect(res.status()).toBe(201);
@@ -35,7 +29,7 @@ async function createAgentViaAPI(request: import('@playwright/test').APIRequestC
 }
 
 async function addAgentToGroupViaAPI(request: import('@playwright/test').APIRequestContext, groupId: string, agentId: string) {
-  const res = await request.post(`${apiBaseURL}/api/groups/${groupId}/agents`, {
+  const res = await request.post(`/api/groups/${groupId}/agents`, {
     data: { agentId },
   });
   expect(res.ok()).toBeTruthy();
@@ -43,11 +37,11 @@ async function addAgentToGroupViaAPI(request: import('@playwright/test').APIRequ
 }
 
 async function deleteGroupViaAPI(request: import('@playwright/test').APIRequestContext, groupId: string) {
-  await request.delete(`${apiBaseURL}/api/groups/${groupId}`);
+  await request.delete(`/api/groups/${groupId}`);
 }
 
 async function deleteAgentViaAPI(request: import('@playwright/test').APIRequestContext, agentId: string) {
-  await request.delete(`${apiBaseURL}/api/agents/${agentId}`);
+  await request.delete(`/api/agents/${agentId}`);
 }
 
 // ─── Layout & Navigation ──────────────────────────────────
@@ -226,7 +220,7 @@ test.describe('Discussion', () => {
     await addAgentToGroupViaAPI(request, group.id, agent.id);
 
     const seedMsg = uid('SeedQuestion');
-    await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'Tester', content: seedMsg },
     });
 
@@ -303,7 +297,7 @@ test.describe('Multi-Tab Real-Time', () => {
 
     // Seed a message
     const seedMsg = uid('SharedSeed');
-    await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'Setup', content: seedMsg },
     });
 
@@ -358,7 +352,7 @@ test.describe('SSE Delivery', () => {
     // Send message via raw API — the browser tab has no local state for this.
     // It can ONLY appear if SSE delivers it.
     const msg = uid('SSEOnly');
-    await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'APISender', content: msg },
     });
 
@@ -383,7 +377,7 @@ test.describe('SSE Delivery', () => {
 
     // Create and add agent via API — browser is passive
     const agent = await createAgentViaAPI(request, agentName, 'Joins via API', '🟢');
-    await request.post(`${apiBaseURL}/api/groups/${group.id}/agents`, {
+    await request.post(`/api/groups/${group.id}/agents`, {
       data: { agentId: agent.id },
     });
 
@@ -411,7 +405,7 @@ test.describe('SSE Delivery', () => {
     await page.waitForTimeout(1_500);
 
     // Remove agent via API — browser is passive
-    await request.delete(`${apiBaseURL}/api/groups/${group.id}/agents/${agent.id}`);
+    await request.delete(`/api/groups/${group.id}/agents/${agent.id}`);
 
     // "left the group" system message should arrive via SSE
     await expect(page.getByTestId('chat-messages').getByText('left the group')).toBeVisible({ timeout: 15_000 });
@@ -427,7 +421,7 @@ test.describe('SSE Delivery', () => {
     await addAgentToGroupViaAPI(request, group.id, agent.id);
 
     // Seed a message so the agent has context
-    await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'Setup', content: uid('DiscussSeed') },
     });
 
@@ -447,7 +441,7 @@ test.describe('SSE Delivery', () => {
       timestamp: string;
     };
     const readMessages = async (): Promise<Message[]> => {
-      const response = await request.get(`${apiBaseURL}/api/groups/${group.id}`);
+      const response = await request.get(`/api/groups/${group.id}`);
       expect(response.status()).toBe(200);
       const detail: { messages: Message[] } = await response.json();
       return detail.messages;
@@ -463,7 +457,7 @@ test.describe('SSE Delivery', () => {
     );
 
     const discussionResponse = page.waitForResponse(response =>
-      response.url() === `${apiBaseURL}/api/groups/${group.id}/discuss`
+      response.url() === new URL(`/api/groups/${group.id}/discuss`, page.url()).href
       && response.request().method() === 'POST',
     );
     const responseDeadline = Date.now() + 60_000;
@@ -515,7 +509,7 @@ test.describe('SSE Delivery', () => {
     // Send 5 messages rapidly via API
     const batchId = uid('batch');
     for (let i = 1; i <= 5; i++) {
-      await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+      await request.post(`/api/groups/${group.id}/messages`, {
         data: { senderName: `Sender${i}`, content: `${batchId}-msg-${i}` },
       });
     }
@@ -536,39 +530,39 @@ test.describe('SSE Delivery', () => {
 
 test.describe('API (direct)', () => {
   test('@smoke health endpoint returns 200', async ({ request }) => {
-    const res = await request.get(`${apiBaseURL}/health`);
+    const res = await request.get('/health');
     expect(res.status()).toBe(200);
   });
 
   test('@smoke group CRUD lifecycle', async ({ request }) => {
     const name = uid('CRUDGroup');
-    const createRes = await request.post(`${apiBaseURL}/api/groups`, {
+    const createRes = await request.post('/api/groups', {
       data: { name, description: 'API lifecycle test' },
     });
     expect(createRes.status()).toBe(201);
     const group = await createRes.json();
     expect(group.name).toBe(name);
 
-    expect((await request.get(`${apiBaseURL}/api/groups/${group.id}`)).status()).toBe(200);
+    expect((await request.get(`/api/groups/${group.id}`)).status()).toBe(200);
 
-    const groups = await (await request.get(`${apiBaseURL}/api/groups`)).json();
+    const groups = await (await request.get('/api/groups')).json();
     expect(groups.some((g: { id: string }) => g.id === group.id)).toBeTruthy();
 
-    expect((await request.delete(`${apiBaseURL}/api/groups/${group.id}`)).status()).toBe(204);
+    expect((await request.delete(`/api/groups/${group.id}`)).status()).toBe(204);
   });
 
   test('@smoke agent CRUD lifecycle', async ({ request }) => {
     const name = uid('CRUDAgent');
-    const createRes = await request.post(`${apiBaseURL}/api/agents`, {
+    const createRes = await request.post('/api/agents', {
       data: { name, personaDescription: 'Lifecycle test', avatarEmoji: '🧪' },
     });
     expect(createRes.status()).toBe(201);
     const agent = await createRes.json();
     expect(agent.name).toBe(name);
 
-    expect((await request.get(`${apiBaseURL}/api/agents/${agent.id}`)).status()).toBe(200);
-    expect((await request.get(`${apiBaseURL}/api/agents`)).status()).toBe(200);
-    expect((await request.delete(`${apiBaseURL}/api/agents/${agent.id}`)).status()).toBe(204);
+    expect((await request.get(`/api/agents/${agent.id}`)).status()).toBe(200);
+    expect((await request.get('/api/agents')).status()).toBe(200);
+    expect((await request.delete(`/api/agents/${agent.id}`)).status()).toBe(204);
   });
 
   test('membership: add and remove agent from group', async ({ request }) => {
@@ -580,14 +574,14 @@ test.describe('API (direct)', () => {
     // Stream-based membership is async — wait for propagation
     await new Promise(r => setTimeout(r, 1000));
 
-    const detail = await (await request.get(`${apiBaseURL}/api/groups/${group.id}`)).json();
+    const detail = await (await request.get(`/api/groups/${group.id}`)).json();
     expect(detail.agents.some((a: { id: string }) => a.id === agent.id)).toBeTruthy();
 
-    expect((await request.delete(`${apiBaseURL}/api/groups/${group.id}/agents/${agent.id}`)).status()).toBe(204);
+    expect((await request.delete(`/api/groups/${group.id}/agents/${agent.id}`)).status()).toBe(204);
 
     await new Promise(r => setTimeout(r, 1000));
 
-    const detail2 = await (await request.get(`${apiBaseURL}/api/groups/${group.id}`)).json();
+    const detail2 = await (await request.get(`/api/groups/${group.id}`)).json();
     expect(detail2.agents.every((a: { id: string }) => a.id !== agent.id)).toBeTruthy();
   });
 
@@ -595,7 +589,7 @@ test.describe('API (direct)', () => {
     const group = await createGroupViaAPI(request, uid('MsgGrp'));
     const content = uid('HelloAPI');
 
-    const msgRes = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    const msgRes = await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'API Tester', content },
     });
     expect(msgRes.status()).toBe(200);
@@ -605,20 +599,20 @@ test.describe('API (direct)', () => {
     // Stream-based persistence is async — wait for propagation
     await new Promise(r => setTimeout(r, 1000));
 
-    const detail = await (await request.get(`${apiBaseURL}/api/groups/${group.id}`)).json();
+    const detail = await (await request.get(`/api/groups/${group.id}`)).json();
     expect(detail.messages.length).toBeGreaterThanOrEqual(1);
   });
 
   test('send empty message returns 400', async ({ request }) => {
     const group = await createGroupViaAPI(request, uid('BadMsgGrp'));
-    const res = await request.post(`${apiBaseURL}/api/groups/${group.id}/messages`, {
+    const res = await request.post(`/api/groups/${group.id}/messages`, {
       data: { senderName: 'Tester', content: '' },
     });
     expect(res.status()).toBe(400);
   });
 
   test('orchestrate with empty message returns 400', async ({ request }) => {
-    const res = await request.post(`${apiBaseURL}/api/orchestrate`, {
+    const res = await request.post('/api/orchestrate', {
       data: { message: '' },
     });
     expect(res.status()).toBe(400);

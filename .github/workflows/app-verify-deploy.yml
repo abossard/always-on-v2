@@ -188,7 +188,6 @@ jobs:
         working-directory: ${{ inputs.e2e_dir }}
         env:
           PRODUCTION_URL: ${{ inputs.production_url }}
-          PRODUCTION_API_URL: ${{ inputs.production_url }}
       - name: Playwright report summary
         if: always()
         uses: daun/playwright-report-summary@v3
