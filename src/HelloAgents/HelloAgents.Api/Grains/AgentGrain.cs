@@ -375,6 +375,9 @@ public sealed class AgentGrain(
 
     public async Task DeleteAsync()
     {
+        foreach (var groupId in state.State.GroupIds.ToArray())
+            await LeaveGroupAsync(groupId);
+
         // Cancel all pending intents
         foreach (var (_, intentId) in _pendingIntents)
         {

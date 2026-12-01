@@ -212,6 +212,46 @@ public abstract class AgentApiTests(HttpClient client)
     }
 
     [Test]
+    public async Task DeleteAgentRemovesMembershipFromAllGroups()
+    {
+        var firstGroup = await _api.CreateGroup("First Delete Agent Group", "Delete integration test");
+        var secondGroup = await _api.CreateGroup("Second Delete Agent Group", "Delete integration test");
+        var agent = await _api.CreateAgent("DeleteBot", "A bot that should be detached", "🧹");
+
+        var firstAddResponse = await _api.AddAgentToGroup(firstGroup.Id, agent.Id);
+        var secondAddResponse = await _api.AddAgentToGroup(secondGroup.Id, agent.Id);
+        await Assert.That(firstAddResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(secondAddResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+
+        await Assert.That(async () =>
+        {
+            var first = await _api.GetGroup(firstGroup.Id);
+            var second = await _api.GetGroup(secondGroup.Id);
+            return first.Agents.Any(a => a.Id == agent.Id)
+                && second.Agents.Any(a => a.Id == agent.Id);
+        }).Eventually(
+            assert => assert.IsTrue(),
+            timeout: TimeSpan.FromSeconds(30)
+        );
+
+        var deleteResponse = await _api.DeleteAgent(agent.Id);
+        await Assert.That(deleteResponse.StatusCode).IsEqualTo(HttpStatusCode.NoContent);
+
+        await Assert.That(async () =>
+        {
+            var first = await _api.GetGroup(firstGroup.Id);
+            var second = await _api.GetGroup(secondGroup.Id);
+            var agentResponse = await _api.GetAgentRaw(agent.Id);
+            return first.Agents.All(a => a.Id != agent.Id)
+                && second.Agents.All(a => a.Id != agent.Id)
+                && agentResponse.StatusCode == HttpStatusCode.NotFound;
+        }).Eventually(
+            assert => assert.IsTrue(),
+            timeout: TimeSpan.FromSeconds(30)
+        );
+    }
+
+    [Test]
     public async Task SendMessageEmptyContentReturnsBadRequest()
     {
         var group = await _api.CreateGroup("Empty Msg Test", "test");

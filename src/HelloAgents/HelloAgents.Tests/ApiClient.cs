@@ -81,6 +81,9 @@ public class HelloAgentsApi(HttpClient http)
     public Task<HttpResponseMessage> GetAgentRaw(string id)
         => http.GetAsync(new Uri(Routes.AgentDetail(id), UriKind.Relative));
 
+    public Task<HttpResponseMessage> DeleteAgent(string id)
+        => http.DeleteAsync(new Uri(Routes.AgentDetail(id), UriKind.Relative));
+
     // ─── Membership ──────────────────────────────────────────
 
     public Task<HttpResponseMessage> AddAgentToGroup(string groupId, string agentId)
