@@ -80,19 +80,21 @@ spec:
             - name: AlwaysOn__GrainStorage__Database
               value: ${GRAPHORLEONS_COSMOS_DATABASE}
             - name: AlwaysOn__GrainStorage__Container
-              value: graphorleons-grainstate
+              value: ${GRAPHORLEONS_COSMOS_CONTAINER}
             - name: AlwaysOn__GrainStorage__Name
               value: GrainState
             - name: AlwaysOn__Clustering__Endpoint
               value: "AccountEndpoint=${ORLEANS_COSMOS_ENDPOINT}"
             - name: AlwaysOn__Clustering__Container
-              value: graphorleons-cluster
+              value: ${GRAPHORLEONS_ORLEANS_CLUSTER_CONTAINER}
             - name: AlwaysOn__Clustering__Database
               value: ${ORLEANS_CLUSTER_DB}
             - name: AlwaysOn__PubSub__Container
-              value: graphorleons-pubsub
-            - name: CosmosDb__ModelsContainerName
-              value: graphorleons-models
+              value: ${GRAPHORLEONS_ORLEANS_PUBSUB_CONTAINER}
+            - name: Storage__CosmosDb__Database
+              value: ${GRAPHORLEONS_COSMOS_DATABASE}
+            - name: Storage__CosmosDb__Container
+              value: ${GRAPHORLEONS_COSMOS_MODELS_CONTAINER}
             - name: ConnectionStrings__graphorleons-events
               value: ${GRAPHORLEONS_EVENTHUB_ENDPOINT}
             - name: ConnectionStrings__queues

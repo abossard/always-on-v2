@@ -42,7 +42,8 @@ var api = builder.AddProject<Projects.GraphOrleons_Api>(ResourceNames.Api)
     .WithEnvironment("AlwaysOn__Clustering__Database", ResourceNames.Database)
     .WithEnvironment("AlwaysOn__Clustering__Container", ResourceNames.ClusterContainer)
     .WithEnvironment("AlwaysOn__PubSub__Container", ResourceNames.PubSubContainer)
-    .WithEnvironment("CosmosDb__ModelsContainerName", ResourceNames.ModelsContainer)
+    .WithEnvironment("Storage__CosmosDb__Database", ResourceNames.Database)
+    .WithEnvironment("Storage__CosmosDb__Container", ResourceNames.ModelsContainer)
     .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Development");
 
 // Frontend (Vite React SPA)
