@@ -3,8 +3,14 @@
 import json
 import random
 import uuid
+from pathlib import Path
 
 from locust import HttpUser, between, task
+
+
+REQUEST_CONTRACTS = json.loads(
+    (Path(__file__).resolve().parents[1] / "request-contracts.json").read_text()
+)
 
 
 class DarkUxUser(HttpUser):
@@ -65,7 +71,7 @@ class DarkUxUser(HttpUser):
     def submit_trick_wording(self):
         self.client.post(
             f"/api/levels/4/submit/{self.user_id}",
-            json={"answer": random.choice(["opt-in", "opt-out"])},
+            json=REQUEST_CONTRACTS["level4"],
             name="/api/levels/4/submit/:userId",
         )
 
@@ -82,7 +88,7 @@ class DarkUxUser(HttpUser):
     def update_settings(self):
         self.client.post(
             f"/api/levels/5/settings/{self.user_id}",
-            json={"newsletter": random.choice([True, False]), "thirdParty": random.choice([True, False])},
+            json=REQUEST_CONTRACTS["level5"],
             name="/api/levels/5/settings/:userId",
         )
 
