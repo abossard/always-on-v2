@@ -5,6 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="GraphOrleons.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Aspire.Azure.Storage.Queues" />
     <PackageReference Include="Aspire.Microsoft.Azure.Cosmos" />
     <PackageReference Include="Aspire.Azure.Messaging.EventHubs" />

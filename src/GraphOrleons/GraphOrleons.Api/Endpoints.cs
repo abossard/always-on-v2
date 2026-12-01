@@ -120,42 +120,9 @@ public static class EventEndpoints
 
             var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
             var ct = ctx.RequestAborted;
-            var channel = Channel.CreateBounded<string>(new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
+            var buffer = new TenantStreamBuffer(ctx.Abort);
 
-            // 1) Send initial state dump
-            // Current graph (components are the model's nodes)
-            var tenant = grains.GetGrain<ITenantGrain>(tenantId);
-            var overview = await tenant.GetOverview();
-            if (overview.ActiveModelId is not null)
-            {
-                var model = grains.GetGrain<IModelGrain>($"{tenantId}:{overview.ActiveModelId}");
-                var graph = await model.GetGraph();
-                var graphJson = JsonSerializer.Serialize(graph, jsonOpts);
-                await WriteSseEvent(ctx.Response, "model", graphJson, ct);
-
-                // Component snapshots for each component in the model
-                foreach (var compName in graph.Components)
-                {
-                    var grain = grains.GetGrain<IComponentGrain>($"{tenantId}:{compName}");
-                    var snap = await grain.GetSnapshot();
-                    var snapJson = JsonSerializer.Serialize(new
-                    {
-                        snap.Name,
-                        snap.TotalCount,
-                        snap.LastEffectiveUpdate,
-                        Properties = snap.Properties.Select(kvp => new { Name = kvp.Key, kvp.Value.Value, kvp.Value.LastUpdated })
-                            .OrderBy(p => p.Name).ToList()
-                    }, jsonOpts);
-                    await WriteSseEvent(ctx.Response, "component", snapJson, ct);
-                }
-            }
-
-            // Send origin info so the client knows which region/host it landed on
-            await WriteSseEvent(ctx.Response, "origin", Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES") ?? "localhost", ct);
-
-            await WriteSseEvent(ctx.Response, "ready", "{}", ct);
-
-            // 2) Subscribe to Orleans tenant stream
+            // Subscribe before reading the initial state so updates are buffered during the snapshot.
             StreamSubscriptionHandle<TenantStreamEvent>? handle = null;
             try
             {
@@ -180,7 +147,7 @@ public static class EventEndpoints
                                 .OrderBy(p => p.Name).ToList()
                         }, jsonOpts);
                     }
-                    channel.Writer.TryWrite($"event: {eventType}\ndata: {data}\n\n");
+                    buffer.Write($"event: {eventType}\ndata: {data}\n\n");
                     return Task.CompletedTask;
                 });
             }
@@ -193,11 +160,42 @@ public static class EventEndpoints
 
             try
             {
-                await foreach (var message in channel.Reader.ReadAllAsync(ct))
+                var tenant = grains.GetGrain<ITenantGrain>(tenantId);
+                var overview = await tenant.GetOverview();
+                if (overview.ActiveModelId is not null)
+                {
+                    var model = grains.GetGrain<IModelGrain>($"{tenantId}:{overview.ActiveModelId}");
+                    var graph = await model.GetGraph();
+                    var graphJson = JsonSerializer.Serialize(graph, jsonOpts);
+                    await WriteSseEvent(ctx.Response, "model", graphJson, ct);
+
+                    // Component snapshots for each component in the model
+                    foreach (var compName in graph.Components)
+                    {
+                        var grain = grains.GetGrain<IComponentGrain>($"{tenantId}:{compName}");
+                        var snap = await grain.GetSnapshot();
+                        var snapJson = JsonSerializer.Serialize(new
+                        {
+                            snap.Name,
+                            snap.TotalCount,
+                            snap.LastEffectiveUpdate,
+                            Properties = snap.Properties.Select(kvp => new { Name = kvp.Key, kvp.Value.Value, kvp.Value.LastUpdated })
+                                .OrderBy(p => p.Name).ToList()
+                        }, jsonOpts);
+                        await WriteSseEvent(ctx.Response, "component", snapJson, ct);
+                    }
+                }
+
+                // Send origin info so the client knows which region/host it landed on
+                await WriteSseEvent(ctx.Response, "origin", Environment.GetEnvironmentVariable("OTEL_RESOURCE_ATTRIBUTES") ?? "localhost", ct);
+                await WriteSseEvent(ctx.Response, "ready", "{}", ct);
+
+                await foreach (var message in buffer.Reader.ReadAllAsync(ct))
                 {
                     await ctx.Response.WriteAsync(message, ct);
                     await ctx.Response.Body.FlushAsync(ct);
                 }
+
             }
             catch (OperationCanceledException) { /* client disconnected */ }
             finally
@@ -214,5 +212,19 @@ public static class EventEndpoints
     {
         await response.WriteAsync($"event: {eventType}\ndata: {data}\n\n", ct);
         await response.Body.FlushAsync(ct);
+    }
+}
+
+internal sealed class TenantStreamBuffer(Action abort)
+{
+    readonly Channel<string> _channel = Channel.CreateBounded<string>(
+        new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.Wait });
+
+    public ChannelReader<string> Reader => _channel.Reader;
+
+    public void Write(string message)
+    {
+        if (!_channel.Writer.TryWrite(message) && _channel.Writer.TryComplete())
+            abort();
     }
 }

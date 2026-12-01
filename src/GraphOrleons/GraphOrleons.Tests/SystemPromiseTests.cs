@@ -223,6 +223,50 @@ public abstract class SystemPromiseTests(HttpClient client, IGraphStore store)
         await Assert.That(events).Contains("ready");
     }
 
+    [Test]
+    public async Task SseDeliversRelationshipAddedDuringInitialSnapshotAfterReady()
+    {
+        var tenant = $"promise-sse-handoff-{Guid.NewGuid():N}";
+        await store.SaveModelComponentsAsync(tenant, "default",
+            Enumerable.Range(0, 500)
+                .Select(i => new ModelComponentDocument { Id = $"component-{i:D3}" })
+                .ToList());
+        await api.PostEvent(tenant, "initial/edge", new { impact = "Full" });
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var stream = await client.GetStreamAsync(new Uri(Routes.TenantStream(tenant), UriKind.Relative), cts.Token);
+        using var reader = new StreamReader(stream);
+
+        await Assert.That(await reader.ReadLineAsync(cts.Token)).IsEqualTo("event: model");
+        await api.PostEvent(tenant, "during/snapshot", new { impact = "Full" });
+
+        var ready = false;
+        var found = false;
+        string? eventType = null;
+        while (!found)
+        {
+            var line = await reader.ReadLineAsync(cts.Token);
+            if (line is null) break;
+            if (line.StartsWith("event: ", StringComparison.Ordinal))
+                eventType = line["event: ".Length..];
+            else if (line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                if (eventType == "ready")
+                    ready = true;
+                else if (ready && eventType == "model")
+                {
+                    using var data = JsonDocument.Parse(line["data: ".Length..]);
+                    found = data.RootElement.GetProperty("edges").EnumerateArray().Any(edge =>
+                        edge.GetProperty("source").GetString() == "during"
+                        && edge.GetProperty("target").GetString() == "snapshot");
+                }
+            }
+        }
+
+        await Assert.That(ready).IsTrue();
+        await Assert.That(found).IsTrue();
+    }
+
     // ── Promise: full flow works end-to-end ──
 
     [Test]
