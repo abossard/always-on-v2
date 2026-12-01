@@ -43,7 +43,7 @@ public static class EventEndpoints
                 componentName = evt.Component.Split('/')[0];
             }
 
-            var grain = grains.GetGrain<IComponentGrain>($"{evt.Tenant}:{componentName}");
+            var grain = grains.GetGrain<IComponentGrain>(GrainKeyCodec.Encode(evt.Tenant, componentName));
             await grain.ReceiveEvent(evt.Tenant, evt.Payload.GetRawText(), fullPath);
 
             return Results.Accepted();
@@ -63,7 +63,7 @@ public static class EventEndpoints
             var overview = await tenant.GetOverview();
             if (overview.ActiveModelId is null)
                 return Results.Ok(Array.Empty<string>());
-            var model = grains.GetGrain<IModelGrain>($"{tenantId}:{overview.ActiveModelId}");
+            var model = grains.GetGrain<IModelGrain>(GrainKeyCodec.Encode(tenantId, overview.ActiveModelId));
             var graph = await model.GetGraph();
             return Results.Ok(graph.Components);
         });
@@ -71,7 +71,7 @@ public static class EventEndpoints
         app.MapGet(Routes.ComponentDetailTemplate,
             async (string tenantId, string componentName, IGrainFactory grains) =>
         {
-            var grain = grains.GetGrain<IComponentGrain>($"{tenantId}:{componentName}");
+            var grain = grains.GetGrain<IComponentGrain>(GrainKeyCodec.Encode(tenantId, componentName));
             var snapshot = await grain.GetSnapshot();
             return Results.Ok(new
             {
@@ -102,7 +102,7 @@ public static class EventEndpoints
             if (overview.ActiveModelId is null)
                 return Results.NotFound(new { error = "No active model." });
 
-            var model = grains.GetGrain<IModelGrain>($"{tenantId}:{overview.ActiveModelId}");
+            var model = grains.GetGrain<IModelGrain>(GrainKeyCodec.Encode(tenantId, overview.ActiveModelId));
             var graph = await model.GetGraph();
             return Results.Ok(graph);
         });
@@ -128,7 +128,7 @@ public static class EventEndpoints
             var overview = await tenant.GetOverview();
             if (overview.ActiveModelId is not null)
             {
-                var model = grains.GetGrain<IModelGrain>($"{tenantId}:{overview.ActiveModelId}");
+                var model = grains.GetGrain<IModelGrain>(GrainKeyCodec.Encode(tenantId, overview.ActiveModelId));
                 var graph = await model.GetGraph();
                 var graphJson = JsonSerializer.Serialize(graph, jsonOpts);
                 await WriteSseEvent(ctx.Response, "model", graphJson, ct);
@@ -136,7 +136,7 @@ public static class EventEndpoints
                 // Component snapshots for each component in the model
                 foreach (var compName in graph.Components)
                 {
-                    var grain = grains.GetGrain<IComponentGrain>($"{tenantId}:{compName}");
+                    var grain = grains.GetGrain<IComponentGrain>(GrainKeyCodec.Encode(tenantId, compName));
                     var snap = await grain.GetSnapshot();
                     var snapJson = JsonSerializer.Serialize(new
                     {

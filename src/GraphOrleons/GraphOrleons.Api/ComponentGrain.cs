@@ -19,10 +19,7 @@ public sealed class ComponentGrain(
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        var key = this.GetPrimaryKeyString();
-        var sep = key.IndexOf(':', StringComparison.Ordinal);
-        _tenant = key[..sep];
-        _name = key[(sep + 1)..];
+        (_tenant, _name) = GrainKeyCodec.Decode(this.GetPrimaryKeyString());
 
         // Orleans auto-loaded persistence.State from Cosmos before this point
 

@@ -15,10 +15,7 @@ public sealed class ModelGrain(
 
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        var key = this.GetPrimaryKeyString();
-        var sep = key.IndexOf(':', StringComparison.Ordinal);
-        _tenantId = key[..sep];
-        _modelId = key[(sep + 1)..];
+        (_tenantId, _modelId) = GrainKeyCodec.Decode(this.GetPrimaryKeyString());
 
         // Load per-component documents and rebuild in-memory state
         var docs = await store.LoadModelComponentsAsync(_tenantId, _modelId);

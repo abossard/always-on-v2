@@ -18,7 +18,7 @@ public sealed class TenantGrain(
 
         // Forward to model grain
         var modelGrain = GrainFactory.GetGrain<IModelGrain>(
-            $"{this.GetPrimaryKeyString()}:{persistence.State.ActiveModelId}");
+            GrainKeyCodec.Encode(this.GetPrimaryKeyString(), persistence.State.ActiveModelId));
         await modelGrain.AddRelationships(componentPath, payloadJson);
     }
 

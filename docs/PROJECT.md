@@ -111,6 +111,12 @@ graph LR
 
 > Source: [`src/GraphOrleons/`](../src/GraphOrleons/) · Live: [events.alwayson.actor](https://events.alwayson.actor)
 
+Grain keys for tenants without colons remain unchanged to preserve existing component state.
+Tenants containing colons now use separate encoded keys. Previously, their events were
+attributed to the prefix before the first colon, so existing mixed state cannot be
+automatically assigned to the original tenants. Avoid running old and new API versions
+concurrently when accepting events for such tenants.
+
 ```mermaid
 graph LR
     subgraph K8s[AKS Namespace: graphorleons]
