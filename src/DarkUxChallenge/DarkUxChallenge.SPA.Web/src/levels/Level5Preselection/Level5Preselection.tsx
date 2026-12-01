@@ -44,11 +44,11 @@ export function Level5Preselection() {
   if (!settings) return <div data-testid="loading">Loading...</div>;
 
   if (submitted) {
-    const keptDefaults = SETTING_KEYS.filter(k => localSettings[k] === true).length;
+    const keptDefaults = SETTING_KEYS.length - settings.changedFromDefaults;
     return (
       <div data-testid="level5-result" style={{ maxWidth: '600px', margin: '2rem auto', textAlign: 'center' }}>
         <h2 style={{ marginBottom: '1rem' }}>
-          {keptDefaults === 0
+          {settings.solved
             ? '🎉 You unchecked all the sneaky defaults!'
             : `😈 You kept ${keptDefaults}/${SETTING_KEYS.length} defaults enabled`}
         </h2>

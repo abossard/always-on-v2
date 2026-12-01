@@ -151,7 +151,7 @@ public static class DarkUxEndpoints
             return Results.Json(new ProblemResult("User not found.", 404), AppJsonContext.Default.ProblemResult, statusCode: 404);
 
         return Results.Json(
-            user.Completions.Select(c => new LevelCompletionResponse(c.Level, c.SolvedByHuman, c.SolvedByAutomation, c.CompletedAt)).ToList(),
+            user.Completions.Where(c => c.Solved).Select(LevelCompletionResponse.From).ToList(),
             AppJsonContext.Default.IReadOnlyListLevelCompletionResponse);
     }
 
@@ -459,9 +459,9 @@ public static class DarkUxEndpoints
             LocationTracking = request.LocationTracking ?? user.Settings.LocationTracking,
             PushNotifications = request.PushNotifications ?? user.Settings.PushNotifications,
         };
-        var changed = SettingsResponse.From(settings).ChangedFromDefaults;
+        var solved = SettingsResponse.From(settings).Solved;
         var updated = (user with { Settings = settings, UpdatedAt = DateTimeOffset.UtcNow })
-            .WithCompletion(5, byHuman: changed > 0, byAutomation: false, DateTimeOffset.UtcNow);
+            .WithCompletion(5, byHuman: solved, byAutomation: false, DateTimeOffset.UtcNow);
         var result = await store.SaveUser(updated, ct);
         return result.Outcome == SaveOutcome.Success
             ? Results.Json(SettingsResponse.From(result.User!.Settings), AppJsonContext.Default.SettingsResponse)

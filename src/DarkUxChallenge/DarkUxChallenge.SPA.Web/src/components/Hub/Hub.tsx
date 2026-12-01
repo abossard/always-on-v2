@@ -56,7 +56,7 @@ export function Hub() {
 
   if (loading) return <div data-testid="loading">Loading...</div>;
 
-  const completedCount = user?.completions.filter(c => c.solvedByHuman || c.solvedByAutomation).length ?? 0;
+  const completedCount = user?.completions.filter(c => c.solved).length ?? 0;
   const totalLevels = LEVELS.length;
 
   return (
@@ -123,7 +123,7 @@ export function Hub() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem' }}>
         {LEVELS.map(level => {
-          const completion = user?.completions.find(c => c.level === level.id);
+          const completion = user?.completions.find(c => c.level === level.id && c.solved);
           return (
             <div
               key={level.id}

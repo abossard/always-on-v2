@@ -31,17 +31,30 @@ public abstract class Level1ConfirmshamingTests(DarkUxApi api)
         await Assert.That(updated!.Completions.Count).IsEqualTo(1);
         await Assert.That(updated.Completions[0].Level).IsEqualTo(1);
         await Assert.That(updated.Completions[0].SolvedByHuman).IsTrue();
+        await Assert.That(updated.Completions[0].Solved).IsTrue();
     }
 
     [Test]
-    public async Task RespondToOfferAcceptDoesNotRecordHumanSolve()
+    public async Task RespondToOfferAcceptDoesNotRecordCompletion()
     {
         var user = await api.CreateUser();
         var updated = await api.RespondToOffer(user.UserId, accepted: true);
 
         await Assert.That(updated).IsNotNull();
+        await Assert.That(updated!.Completions.Count).IsEqualTo(0);
+        var progress = await api.GetProgress(user.UserId);
+        await Assert.That(progress!.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task FailedAttemptDoesNotErasePreviousSolve()
+    {
+        var user = await api.CreateUser();
+        await api.RespondToOffer(user.UserId, accepted: false);
+        var updated = await api.RespondToOffer(user.UserId, accepted: true);
+
         await Assert.That(updated!.Completions.Count).IsEqualTo(1);
-        await Assert.That(updated.Completions[0].SolvedByHuman).IsFalse();
+        await Assert.That(updated.Completions[0].SolvedByHuman).IsTrue();
     }
 
     [Test]
