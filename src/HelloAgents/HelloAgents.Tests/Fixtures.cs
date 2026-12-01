@@ -22,6 +22,8 @@ public class AspireFixture : IAsyncInitializer, IAsyncDisposable
         var builder = await DistributedApplicationTestingBuilder
             .CreateAsync<Projects.HelloAgents_AppHost>();
 
+        AlwaysOn.Tests.ReadmeOrleansConfiguration.ConfigureApi(builder);
+
         _app = await builder.BuildAsync();
         await _app.StartAsync();
         // Cosmos emulator cold-start can take 2-3 minutes; wait for ALL resources

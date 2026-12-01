@@ -29,6 +29,8 @@ public class AspireFixture : IAsyncInitializer, IAsyncDisposable
         var builder = await DistributedApplicationTestingBuilder
             .CreateAsync<Projects.GraphOrleons_AppHost>();
 
+        AlwaysOn.Tests.ReadmeOrleansConfiguration.ConfigureApi(builder);
+
         _app = await builder.BuildAsync();
         using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(5));
         await _app.StartAsync(cts.Token);

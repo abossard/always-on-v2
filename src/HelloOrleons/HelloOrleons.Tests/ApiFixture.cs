@@ -16,6 +16,8 @@ public sealed class ApiFixture : IAsyncInitializer, IAsyncDisposable
         var builder = await DistributedApplicationTestingBuilder
             .CreateAsync<Projects.HelloOrleons_AppHost>();
 
+        AlwaysOn.Tests.ReadmeOrleansConfiguration.ConfigureApi(builder);
+
         app = await builder.BuildAsync();
         await app.StartAsync();
         await app.ResourceNotifications.WaitForResourceHealthyAsync(ResourceNames.Api);

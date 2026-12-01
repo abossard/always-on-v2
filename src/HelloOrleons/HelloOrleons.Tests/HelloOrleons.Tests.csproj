@@ -15,6 +15,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="../../Tests.Shared/OrleansConfigurationTests.cs" Link="OrleansConfigurationTests.cs" />
+    <EmbeddedResource Include="../../AlwaysOn.Orleans/README.md" LogicalName="OrleansConfiguration.Readme" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\HelloOrleons.Api\HelloOrleons.Api.csproj" />
     <ProjectReference Include="..\HelloOrleons.AppHost\HelloOrleons.AppHost.csproj" />
   </ItemGroup>

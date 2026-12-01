@@ -12,6 +12,10 @@
     <PackageReference Include="TUnit" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="../../Tests.Shared/OrleansConfigurationTests.cs" Link="OrleansConfigurationTests.cs" />
+    <EmbeddedResource Include="../../AlwaysOn.Orleans/README.md" LogicalName="OrleansConfiguration.Readme" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\GraphOrleons.Api\GraphOrleons.Api.csproj" />
     <ProjectReference Include="..\GraphOrleons.AppHost\GraphOrleons.AppHost.csproj" />
   </ItemGroup>
