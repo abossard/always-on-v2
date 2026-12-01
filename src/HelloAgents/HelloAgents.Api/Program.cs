@@ -13,17 +13,13 @@ using Orleans.Dashboard;
 
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseKestrelHttpsConfiguration();
-builder.AddServiceDefaults();
-
-// HelloAgents-specific OTel metrics + Prometheus scrape endpoint.
-// AlwaysOn.ServiceDefaults is shared and intentionally doesn't know about
-// app-specific meters; register them here.
-builder.Services.AddOpenTelemetry()
-    .WithMetrics(m => m
-        .AddMeter("Microsoft.Orleans")
+builder.AddServiceDefaults(options =>
+{
+    options.ConfigureMetrics = metrics => metrics
         .AddMeter("HelloAgents.App")
         .AddMeter("HelloAgents.GrainCalls")
-        .AddPrometheusExporter());
+        .AddPrometheusExporter();
+});
 
 builder.AddAlwaysOnOrleans(silo =>
 {

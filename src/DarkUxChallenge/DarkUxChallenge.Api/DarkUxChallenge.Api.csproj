@@ -12,6 +12,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\DarkUxChallenge.ServiceDefaults\DarkUxChallenge.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\..\AlwaysOn.ServiceDefaults\AlwaysOn.ServiceDefaults.csproj" />
   </ItemGroup>
 </Project>
