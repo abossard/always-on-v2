@@ -20,14 +20,14 @@ export function useChallengeMode() {
   return useContext(ChallengeModeContext);
 }
 
-export function buildStartPath(userId: string, challengeMode: boolean) {
-  return challengeMode ? `/challenge/${userId}` : `/${userId}`;
+export function buildStartPath(userId: string) {
+  return `/${userId}`;
 }
 
 export function useAppPaths() {
   const { enabled } = useChallengeMode();
   const { userId = '' } = useParams<{ userId: string }>();
-  const hubPath = userId ? buildStartPath(userId, enabled) : '/';
+  const hubPath = userId ? buildStartPath(userId) : '/';
 
   return {
     isChallengeMode: enabled,
