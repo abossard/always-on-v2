@@ -35,6 +35,7 @@ public static class Routes
     public const string GroupWorkflowHitlTemplate = "/api/groups/{groupId}/workflow/execution/hitl/{nodeId}";
     public const string GroupExecutionsTemplate = "/api/groups/{groupId}/executions";
     public const string GroupExecutionDetailTemplate = "/api/groups/{groupId}/executions/{execId}";
+    public const string GroupExecutionHitlTemplate = "/api/groups/{groupId}/executions/{execId}/hitl/{nodeId}";
 
     public static string GroupWorkflow(string groupId) => GroupWorkflowTemplate.Replace("{groupId}", groupId, StringComparison.Ordinal);
     public static string GroupWorkflowExecute(string groupId) => GroupWorkflowExecuteTemplate.Replace("{groupId}", groupId, StringComparison.Ordinal);

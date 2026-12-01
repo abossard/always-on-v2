@@ -1,67 +1,45 @@
 "use client";
 import { useEffect, useState } from "react";
 import * as api from "@/lib/api";
+import type { HitlPrompt } from "@/lib/types";
 
 interface Props {
   groupId: string;
-  nodeId: string;
-  prompt: string;
-  executionId?: string;
+  hitl: HitlPrompt;
   onSubmitted?: () => void;
 }
 
-export function HitlChatCard({ groupId, nodeId, prompt, onSubmitted }: Props) {
+export function HitlChatCard({ groupId, hitl, onSubmitted }: Props) {
   const [response, setResponse] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [predecessors, setPredecessors] = useState<{ nodeId: string; label: string; result: string }[]>([]);
+  const [predecessors, setPredecessors] = useState<{ nodeId: string; result: string }[]>([]);
   const [loadingContext, setLoadingContext] = useState(true);
 
   useEffect(() => {
-    if (submitted) return;
     let cancelled = false;
-    Promise.all([
-      api.getWorkflowExecution(groupId),
-      api.getWorkflow(groupId),
-    ])
-      .then(([exec, wf]) => {
+    api.getExecution(groupId, hitl.executionId)
+      .then((execution) => {
         if (cancelled) return;
-        if (!exec || !wf) {
-          setLoadingContext(false);
-          return;
-        }
-        const predNodeIds = wf.edges
-          .filter((e) => e.toNodeId === nodeId)
-          .map((e) => e.fromNodeId);
-        const preds = predNodeIds
-          .map((pid) => {
-            const node = wf.nodes.find((n) => n.id === pid);
-            const label = node?.agentId ? `Agent: ${pid}` : pid;
-            return {
-              nodeId: pid,
-              label,
-              result: exec.nodeStates?.[pid]?.result ?? "",
-            };
-          })
-          .filter((p) => p.result);
-        setPredecessors(preds);
+        setPredecessors(hitl.predecessorNodeIds.flatMap((nodeId) => {
+          const result = execution?.nodeStates[nodeId]?.result;
+          return result ? [{ nodeId, result }] : [];
+        }));
         setLoadingContext(false);
       })
       .catch((err) => {
         console.error("[HITL] Failed to load context:", err);
         if (!cancelled) setLoadingContext(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [groupId, nodeId, submitted]);
+    return () => { cancelled = true; };
+  }, [groupId, hitl]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!response.trim() || submitting) return;
     setSubmitting(true);
     try {
-      await api.submitHitlResponse(groupId, nodeId, response.trim());
+      await api.submitHitlResponse(groupId, hitl.executionId, hitl.nodeId, response.trim());
       setSubmitted(true);
       onSubmitted?.();
     } catch (err) {
@@ -85,24 +63,24 @@ export function HitlChatCard({ groupId, nodeId, prompt, onSubmitted }: Props) {
       {predecessors.length > 0 && (
         <div data-test-id="hitl-predecessor-context" className="space-y-2 mb-3">
           <div className="text-xs font-semibold uppercase text-white/40">Previous Output</div>
-          {predecessors.map((p) => (
+          {predecessors.map(({ nodeId, result }) => (
             <div
-              key={p.nodeId}
-              data-test-id={`hitl-predecessor-${p.nodeId}`}
+              key={nodeId}
+              data-test-id={`hitl-predecessor-${nodeId}`}
               className="bg-white/5 rounded p-2 max-h-48 overflow-y-auto"
             >
-              <div className="text-xs text-white/50 mb-1">{p.label}</div>
+              <div className="text-xs text-white/50 mb-1">{nodeId}</div>
               <pre className="text-sm text-white/80 whitespace-pre-wrap break-words font-sans">
-                {p.result}
+                {result}
               </pre>
             </div>
           ))}
         </div>
       )}
-      {loadingContext && !submitted && (
+      {loadingContext && (
         <div className="text-xs text-white/30 mb-2">Loading context…</div>
       )}
-      <div data-test-id="hitl-chat-card-prompt" className="text-sm text-white/80 mb-2">{prompt}</div>
+      <div data-test-id="hitl-chat-card-prompt" className="text-sm text-white/80 mb-2">{hitl.prompt}</div>
       <form onSubmit={handleSubmit} className="flex gap-2">
         <input
           data-test-id="hitl-chat-card-input"

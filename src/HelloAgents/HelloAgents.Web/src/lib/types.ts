@@ -4,6 +4,13 @@
 export type SenderType = "User" | "Agent" | "System";
 export type EventType = "Message" | "AgentJoined" | "AgentLeft" | "Thinking" | "Streaming";
 
+export interface HitlPrompt {
+  executionId: string;
+  nodeId: string;
+  prompt: string;
+  predecessorNodeIds: string[];
+}
+
 export interface ChatMessage {
   id: string;
   groupId: string;
@@ -13,6 +20,7 @@ export interface ChatMessage {
   content: string;
   timestamp: string;
   eventType?: EventType;
+  hitl?: HitlPrompt | null;
 }
 
 export interface AgentMemberInfo {

@@ -47,6 +47,8 @@ public static class WorkflowEndpoints
         app.MapGet(Routes.GroupExecutionDetailTemplate, async (string groupId, string execId, IGrainFactory grains) =>
         {
             var wf = grains.GetGrain<IWorkflowExecutionGrain>(execId);
+            if (!string.Equals(await wf.GetGroupIdAsync(), groupId, StringComparison.Ordinal))
+                return Results.NotFound();
             var nodes = await wf.GetNodeStatesAsync();
             var completed = await wf.IsCompletedAsync();
             return Results.Ok(new WorkflowExecutionView(execId, groupId, completed, nodes));
@@ -80,38 +82,55 @@ public static class WorkflowEndpoints
                 return Results.NotFound();
 
             var wf = grains.GetGrain<IWorkflowExecutionGrain>(executionId);
+            if (!string.Equals(await wf.GetGroupIdAsync(), groupId, StringComparison.Ordinal))
+                return Results.NotFound();
             var nodes = await wf.GetNodeStatesAsync();
             var completed = await wf.IsCompletedAsync();
 
             return Results.Ok(new WorkflowExecutionView(executionId, groupId, completed, nodes));
         });
 
-        // Submit a HITL response for a pending node
+        // Submit a HITL response for a specific execution
+        app.MapPost(Routes.GroupExecutionHitlTemplate, async (string groupId, string execId, string nodeId, HitlResponseRequest request, IGrainFactory grains) =>
+            await SubmitHitlAsync(groupId, execId, nodeId, request, grains));
+
+        // Compatibility alias for a single active execution
         app.MapPost(Routes.GroupWorkflowHitlTemplate, async (string groupId, string nodeId, HitlResponseRequest request, IGrainFactory grains) =>
         {
             if (request is null || string.IsNullOrWhiteSpace(request.Response))
                 return Results.BadRequest("Response is required.");
 
             var group = grains.GetGrain<IChatGroupGrain>(groupId);
-#pragma warning disable CS0618 // Backward-compat endpoint
-            var executionId = await group.GetCurrentExecutionIdAsync();
-#pragma warning restore CS0618
-            if (executionId is null)
+            var executions = await group.GetExecutionsAsync();
+            if (executions.Active.Length == 0)
                 return Results.NotFound("No active workflow execution.");
+            if (executions.Active.Length != 1)
+                return Results.Conflict("Multiple active workflow executions; specify an execution ID.");
 
-            var hitlKey = $"{executionId}-{nodeId}";
-            var hitl = grains.GetGrain<IHitlExecutorGrain>(hitlKey);
-            try
-            {
-                await hitl.SubmitResponseAsync(request.Response);
-                return Results.Ok();
-            }
-            catch (InvalidOperationException ex)
-            {
-                return Results.BadRequest(ex.Message);
-            }
+            return await SubmitHitlAsync(groupId, executions.Active[0].ExecutionId, nodeId, request, grains);
         });
 
         return app;
+    }
+
+    private static async Task<IResult> SubmitHitlAsync(string groupId, string execId, string nodeId, HitlResponseRequest request, IGrainFactory grains)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.Response))
+            return Results.BadRequest("Response is required.");
+
+        var wf = grains.GetGrain<IWorkflowExecutionGrain>(execId);
+        if (!string.Equals(await wf.GetGroupIdAsync(), groupId, StringComparison.Ordinal))
+            return Results.NotFound();
+
+        var hitl = grains.GetGrain<IHitlExecutorGrain>($"{execId}-{nodeId}");
+        try
+        {
+            await hitl.SubmitResponseAsync(request.Response);
+            return Results.Ok();
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.BadRequest(ex.Message);
+        }
     }
 }

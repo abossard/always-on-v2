@@ -46,9 +46,10 @@ public sealed class HitlExecutorGrain(
             ? " Context: " + string.Join(" | ", request.PredecessorResults.Select(kv => $"{kv.Key}={Truncate(kv.Value, 60)}"))
             : "";
 
-        await PublishHitlEvent(request.GroupId,
+        await PublishHitlEvent(request,
+            prompt,
             $"\u23f8\ufe0f HITL pending [node={request.NodeId}]: {prompt}.{contextSummary} " +
-            $"POST to /api/groups/{request.GroupId}/workflow/execution/hitl/{request.NodeId} to continue.");
+            $"POST to /api/groups/{request.GroupId}/executions/{request.ExecutionId}/hitl/{request.NodeId} to continue.");
     }
 
     public async Task SubmitResponseAsync(string response)
@@ -88,18 +89,20 @@ public sealed class HitlExecutorGrain(
         }
     }
 
-    private async Task PublishHitlEvent(string groupId, string content)
+    private async Task PublishHitlEvent(WorkflowNodeExecutionRequest request, string prompt, string content)
     {
         var streamProvider = this.GetStreamProvider("ChatMessages");
-        var stream = streamProvider.GetStream<ChatMessage>(StreamId.Create("group", groupId));
+        var stream = streamProvider.GetStream<ChatMessage>(StreamId.Create("group", request.GroupId));
         await stream.OnNextAsync(new ChatMessage(
             Guid.NewGuid().ToString("N"),
-            groupId,
+            request.GroupId,
             "HITL",
             "\ud83d\ude4b",
             SenderType.System,
             content,
-            DateTimeOffset.UtcNow));
+            DateTimeOffset.UtcNow,
+            Hitl: new HitlPrompt(request.ExecutionId, request.NodeId, prompt,
+                [.. request.PredecessorResults.Keys.Where(id => id != "__input__")])));
     }
 
     private static string Truncate(string? s, int max)

@@ -316,11 +316,11 @@ function Inner({ groupId, agents }: Props) {
 
   const handleSubmitHitl = async (nodeId: string) => {
     const response = (hitlInputs[nodeId] ?? "").trim();
-    if (!response) return;
+    if (!response || !execution) return;
     if (hitlSubmitting.has(nodeId)) return; // double-submit guard
     setHitlSubmitting((prev) => new Set(prev).add(nodeId));
     try {
-      await api.submitHitlResponse(groupId, nodeId, response);
+      await api.submitHitlResponse(groupId, execution.executionId, nodeId, response);
       setHitlInputs((m) => ({ ...m, [nodeId]: "" }));
       setStatus(`HITL submitted for ${nodeId}`);
       // Don't clear the submitting flag here — wait for SSE to confirm the
