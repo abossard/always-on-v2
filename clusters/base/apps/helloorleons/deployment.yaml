@@ -84,7 +84,7 @@ spec:
             - name: AlwaysOn__GrainStorage__Container
               value: ${HELLOORLEONS_COSMOS_CONTAINER}
             - name: AlwaysOn__Clustering__Container
-              value: helloorleons-cluster
+              value: ${HELLOORLEONS_ORLEANS_CLUSTER_CONTAINER}
             - name: AlwaysOn__Clustering__Database
               value: ${ORLEANS_CLUSTER_DB}
             - name: AlwaysOn__ApiDocsEnabled

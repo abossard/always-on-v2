@@ -195,6 +195,28 @@ function fixture(hook, options = {}) {
 
 const cases = [];
 function test(name, run) { cases.push({ name, run }); }
+test('application Cosmos names use provisioned Flux substitutions', () => {
+  const contracts = {
+    helloorleons: {
+      AlwaysOn__Clustering__Container: 'HELLOORLEONS_ORLEANS_CLUSTER_CONTAINER',
+    },
+    graphorleons: {
+      AlwaysOn__GrainStorage__Database: 'GRAPHORLEONS_COSMOS_DATABASE',
+      AlwaysOn__GrainStorage__Container: 'GRAPHORLEONS_COSMOS_CONTAINER',
+      AlwaysOn__Clustering__Database: 'ORLEANS_CLUSTER_DB',
+      AlwaysOn__Clustering__Container: 'GRAPHORLEONS_ORLEANS_CLUSTER_CONTAINER',
+      AlwaysOn__PubSub__Container: 'GRAPHORLEONS_ORLEANS_PUBSUB_CONTAINER',
+      Storage__CosmosDb__Database: 'GRAPHORLEONS_COSMOS_DATABASE',
+      Storage__CosmosDb__Container: 'GRAPHORLEONS_COSMOS_MODELS_CONTAINER',
+    },
+  };
+  for (const [app, bindings] of Object.entries(contracts)) {
+    const manifest = readFileSync(join(repo, 'clusters/base/apps', app, 'deployment.yaml'), 'utf8');
+    for (const [key, output] of Object.entries(bindings)) {
+      assert.ok(manifest.includes(`- name: ${key}\n              value: \${${output}}`), `${app}: ${key}`);
+    }
+  }
+});
 for (const fail of ['', 'generate']) {
   test(`preprovision generation ${fail || 'success'}`, () => fixture('preprovision', { env: { HOOK_FAIL: fail }, failure: !!fail }));
 }

@@ -15,8 +15,16 @@ public sealed class CosmosGraphStore : IGraphStore
     {
         _client = client;
         _logger = logger;
-        _databaseName = configuration.GetValue("Storage:CosmosDb:Database", "graphorleons")!;
-        _containerName = configuration.GetValue("Storage:CosmosDb:Container", "graphorleons-models")!;
+        _databaseName = GetRequiredName(configuration, "Storage:CosmosDb:Database");
+        _containerName = GetRequiredName(configuration, "Storage:CosmosDb:Container");
+    }
+
+    private static string GetRequiredName(IConfiguration configuration, string key)
+    {
+        var value = configuration[key];
+        return !string.IsNullOrWhiteSpace(value)
+            ? value
+            : throw new InvalidOperationException($"{key} is required.");
     }
 
     private Container Container => _container
