@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-async function dismissChallengeBriefing(page: Page) {
+export async function dismissChallengeBriefing(page: Page) {
   await expect(page.getByTestId('challenge-briefing')).toBeVisible();
   await page.getByTestId('challenge-acknowledge').check();
   await expect(page.getByTestId('dismiss-challenge-briefing')).toBeEnabled({ timeout: 3000 });
