@@ -125,7 +125,10 @@ public sealed record LevelCompletion(
     int Level,
     bool SolvedByHuman,
     bool SolvedByAutomation,
-    DateTimeOffset CompletedAt);
+    DateTimeOffset CompletedAt)
+{
+    public bool Solved => SolvedByHuman || SolvedByAutomation;
+}
 
 public sealed record SpeedTrapSession
 {
@@ -229,6 +232,9 @@ public sealed record DarkUxUser
 
     public DarkUxUser WithCompletion(int level, bool byHuman, bool byAutomation, DateTimeOffset now)
     {
+        if (!byHuman && !byAutomation)
+            return this;
+
         // Idempotent — update existing completion if present
         var existing = Completions.FirstOrDefault(c => c.Level == level);
         if (existing is not null)
@@ -236,7 +242,8 @@ public sealed record DarkUxUser
             var updated = existing with
             {
                 SolvedByHuman = existing.SolvedByHuman || byHuman,
-                SolvedByAutomation = existing.SolvedByAutomation || byAutomation
+                SolvedByAutomation = existing.SolvedByAutomation || byAutomation,
+                CompletedAt = existing.Solved ? existing.CompletedAt : now
             };
             return this with
             {
@@ -349,7 +356,7 @@ public sealed record UserResponse(
         u.UserId.ToString(),
         u.DisplayName,
         SubscriptionResponse.From(u.Subscription),
-        u.Completions.Select(c => new LevelCompletionResponse(c.Level, c.SolvedByHuman, c.SolvedByAutomation, c.CompletedAt)).ToList(),
+        u.Completions.Where(c => c.Solved).Select(LevelCompletionResponse.From).ToList(),
         u.CreatedAt,
         u.UpdatedAt);
 }
@@ -369,7 +376,11 @@ public sealed record SubscriptionResponse(
         s.IsTrialing);
 }
 
-public sealed record LevelCompletionResponse(int Level, bool SolvedByHuman, bool SolvedByAutomation, DateTimeOffset CompletedAt);
+public sealed record LevelCompletionResponse(int Level, bool SolvedByHuman, bool SolvedByAutomation, DateTimeOffset CompletedAt, bool Solved)
+{
+    public static LevelCompletionResponse From(LevelCompletion c) =>
+        new(c.Level, c.SolvedByHuman, c.SolvedByAutomation, c.CompletedAt, c.Solved);
+}
 
 public sealed record OfferResponse(
     string OfferId,
@@ -506,6 +517,8 @@ public sealed record SettingsUpdateRequest
 
 public sealed record SettingsResponse(bool NewsletterOptIn, bool ShareDataWithPartners, bool LocationTracking, bool PushNotifications, int ChangedFromDefaults)
 {
+    public bool Solved => ChangedFromDefaults == 4;
+
     public static SettingsResponse From(UserSettings s)
     {
         var defaults = UserSettings.Defaults;

@@ -16,7 +16,7 @@ export interface UserResponse {
   userId: string;
   displayName: string;
   subscription: { tier: string; trialEndsAt: string | null; autoRenew: boolean; isActive: boolean; isTrialing: boolean };
-  completions: { level: number; solvedByHuman: boolean; solvedByAutomation: boolean; completedAt: string }[];
+  completions: { level: number; solved: boolean; solvedByHuman: boolean; solvedByAutomation: boolean; completedAt: string }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -63,6 +63,7 @@ export interface SettingsResponse {
   locationTracking: boolean;
   pushNotifications: boolean;
   changedFromDefaults: number;
+  solved: boolean;
 }
 
 // Level 6 types

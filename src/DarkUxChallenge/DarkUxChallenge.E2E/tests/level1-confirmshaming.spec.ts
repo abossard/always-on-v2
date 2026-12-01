@@ -42,4 +42,19 @@ test.describe('Level 1: Confirmshaming — Automation defeats guilt-trip', () =>
     expect(declineBox).toBeTruthy();
     expect(acceptBox!.height).toBeGreaterThan(declineBox!.height);
   });
+
+  test('accepting does not mark the level as solved', async ({ page }) => {
+    await startChallenge(page);
+    await enterLevel(page, 1);
+    await page.getByTestId('accept-button').click();
+    await expect(page.getByTestId('level1-result')).toContainText('fell for');
+    await page.getByTestId('back-to-hub').click();
+
+    await expect(page.getByTestId('progress-count')).toHaveText('0/13');
+    const card = page.getByTestId('level-card-1');
+    await expect(card).not.toContainText('✅');
+    await expect(card).toHaveCSS('border-top-color', 'rgb(233, 69, 96)');
+    await expect(page.getByTestId('completion-1')).toHaveCount(0);
+    await expect(page.getByTestId('level-link-1')).toContainText('Start');
+  });
 });
