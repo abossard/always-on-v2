@@ -25,6 +25,10 @@ test.describe('Level 1: Confirmshaming — Automation defeats guilt-trip', () =>
     const result = page.getByTestId('level1-result');
     await expect(result).toBeVisible();
     await expect(result).toContainText('resisted');
+    await page.getByTestId('back-to-hub').click();
+    await expect(page.getByTestId('progress-count')).toHaveText('1/13');
+    await expect(page.getByTestId('badge-human-1')).toBeVisible();
+    await expect(page.getByTestId('level-link-1')).toContainText('Replay');
   });
 
   test('accept button is visually prominent (larger, colored)', async ({ page }) => {
