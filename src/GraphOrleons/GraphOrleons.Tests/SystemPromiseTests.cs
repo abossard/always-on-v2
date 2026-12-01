@@ -128,6 +128,47 @@ public abstract class SystemPromiseTests(HttpClient client, IGraphStore store)
     }
 
     [Test]
+    public async Task ColonInTenantAndComponentNamesDoesNotMergeIdentities()
+    {
+        var prefix = $"ward-{Guid.NewGuid():N}";
+        var west = $"{prefix}:west";
+        var east = $"{prefix}:east";
+
+        await api.PostEvent(west, "source:west/target-west", new { impact = "Full", owner = "west" });
+        await api.PostEvent(east, "source:east/target-east", new { impact = "Partial", owner = "east" });
+        await api.PostEvent(prefix, "west:source:west/target-prefix", new { impact = "None", owner = "prefix" });
+
+        var tenants = await api.GetTenants();
+        await Assert.That(tenants).Contains(west);
+        await Assert.That(tenants).Contains(east);
+        await Assert.That(tenants).Contains(prefix);
+
+        foreach (var (tenant, source, target, impact) in new[]
+        {
+            (west, "source:west", "target-west", "Full"),
+            (east, "source:east", "target-east", "Partial"),
+            (prefix, "west:source:west", "target-prefix", "None")
+        })
+        {
+            var components = await api.GetComponents(tenant);
+            await Assert.That(components!.Length).IsEqualTo(2);
+            await Assert.That(components).Contains(source);
+            await Assert.That(components).Contains(target);
+
+            var graph = await api.GetGraph(tenant);
+            var edges = graph.GetProperty("edges");
+            await Assert.That(edges.GetArrayLength()).IsEqualTo(1);
+            await Assert.That(edges[0].GetProperty("source").GetString()).IsEqualTo(source);
+            await Assert.That(edges[0].GetProperty("target").GetString()).IsEqualTo(target);
+            await Assert.That(edges[0].GetProperty("impact").GetString()).IsEqualTo(impact);
+
+            var details = await api.GetComponentDetail(tenant, source);
+            await Assert.That(details.GetProperty("name").GetString()).IsEqualTo(source);
+            await Assert.That(details.GetProperty("totalCount").GetInt32()).IsEqualTo(1);
+        }
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task PersistedModelsRemainIsolatedOnFirstActivation(bool sameTenantDifferentModel)
