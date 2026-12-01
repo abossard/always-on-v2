@@ -4,6 +4,7 @@ WORKDIR /src
 
 COPY global.json .editorconfig ./
 COPY src/Directory.Build.props .
+COPY src/Directory.Packages.props .
 COPY src/HelloAgents/Directory.Packages.props HelloAgents/
 COPY src/AlwaysOn.ServiceDefaults/Directory.Packages.props AlwaysOn.ServiceDefaults/
 COPY src/AlwaysOn.Orleans/Directory.Packages.props AlwaysOn.Orleans/

@@ -5,6 +5,7 @@ WORKDIR /src
 # Copy central package management + project files for layer caching
 COPY global.json .editorconfig ./
 COPY src/Directory.Build.props .
+COPY src/Directory.Packages.props .
 COPY src/HelloOrleons/Directory.Packages.props HelloOrleons/
 COPY src/AlwaysOn.ServiceDefaults/Directory.Packages.props AlwaysOn.ServiceDefaults/
 COPY src/AlwaysOn.Orleans/Directory.Packages.props AlwaysOn.Orleans/

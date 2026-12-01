@@ -5,6 +5,7 @@ WORKDIR /src
 # Copy central package management + project files for layer caching
 COPY global.json .editorconfig ./
 COPY src/Directory.Build.props .
+COPY src/Directory.Packages.props .
 COPY src/DarkUxChallenge/Directory.Packages.props DarkUxChallenge/
 COPY src/DarkUxChallenge/DarkUxChallenge.Api/DarkUxChallenge.Api.csproj DarkUxChallenge/DarkUxChallenge.Api/
 COPY src/DarkUxChallenge/DarkUxChallenge.ServiceDefaults/DarkUxChallenge.ServiceDefaults.csproj DarkUxChallenge/DarkUxChallenge.ServiceDefaults/

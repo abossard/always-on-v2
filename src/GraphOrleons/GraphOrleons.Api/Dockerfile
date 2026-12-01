@@ -2,6 +2,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0.402-noble@sha256:0d99ebf1ccad15037b5c98c9
 WORKDIR /src
 COPY global.json .editorconfig ./
 COPY src/Directory.Build.props .
+COPY src/Directory.Packages.props .
 COPY src/GraphOrleons/Directory.Packages.props GraphOrleons/
 COPY src/AlwaysOn.ServiceDefaults/Directory.Packages.props AlwaysOn.ServiceDefaults/
 COPY src/AlwaysOn.Orleans/Directory.Packages.props AlwaysOn.Orleans/
