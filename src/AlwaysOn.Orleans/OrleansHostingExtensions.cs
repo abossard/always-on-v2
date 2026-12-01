@@ -3,6 +3,7 @@ namespace AlwaysOn.Orleans;
 using Microsoft.Azure.Cosmos;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using global::Orleans.Hosting;
 
@@ -49,6 +50,20 @@ public static class OrleansHostingExtensions
             var grainStorageClient = CosmosClientFactory.Create(config.GrainStorage.Endpoint);
 #pragma warning restore CA2000
 
+            silo.Services.AddHealthChecks()
+                .AddAsyncCheck("orleans-clustering", async cancellationToken =>
+                {
+                    await clusteringClient.GetContainer(config.Clustering.Database, config.Clustering.Container)
+                        .ReadContainerAsync(cancellationToken: cancellationToken);
+                    return HealthCheckResult.Healthy();
+                }, timeout: TimeSpan.FromSeconds(3))
+                .AddAsyncCheck("orleans-grain-storage", async cancellationToken =>
+                {
+                    await grainStorageClient.GetContainer(config.GrainStorage.Database, config.GrainStorage.Container)
+                        .ReadContainerAsync(cancellationToken: cancellationToken);
+                    return HealthCheckResult.Healthy();
+                }, timeout: TimeSpan.FromSeconds(3));
+
             silo.AddActivityPropagation();
 
             // K8s hosting — auto-detected
@@ -93,6 +108,13 @@ public static class OrleansHostingExtensions
             // PubSub store → stamp-level Cosmos (if streaming is used)
             if (config.PubSub is { } pubSub && !string.IsNullOrEmpty(pubSub.Container))
             {
+                silo.Services.AddHealthChecks().AddAsyncCheck("orleans-pubsub", async cancellationToken =>
+                {
+                    await clusteringClient.GetContainer(config.Clustering.Database, pubSub.Container)
+                        .ReadContainerAsync(cancellationToken: cancellationToken);
+                    return HealthCheckResult.Healthy();
+                }, timeout: TimeSpan.FromSeconds(3));
+
                 silo.AddCosmosGrainStorage("PubSubStore", o =>
                 {
                     o.DatabaseName = config.Clustering.Database;

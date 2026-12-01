@@ -7,6 +7,7 @@ using HelloAgents.Api;
 using HelloAgents.Api.Telemetry;
 using Microsoft.Extensions.AI;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OpenAI;
 using OpenTelemetry.Metrics;
 using Orleans.Dashboard;
@@ -42,19 +43,21 @@ builder.AddAlwaysOnOrleans(silo =>
             "ConnectionStrings:queuestorage is required. Set via Aspire WithReference(queuestorage) or env var ConnectionStrings__queuestorage.");
     }
 
+    var queueClient = queueStorageConnection.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+        ? new Azure.Storage.Queues.QueueServiceClient(new Uri(queueStorageConnection), new DefaultAzureCredential())
+        : new Azure.Storage.Queues.QueueServiceClient(queueStorageConnection);
+    builder.Services.AddHealthChecks().AddAsyncCheck("chat-queues", async cancellationToken =>
+    {
+        await foreach (var _ in queueClient.GetQueuesAsync(cancellationToken: cancellationToken).AsPages(pageSizeHint: 1))
+            break;
+        return HealthCheckResult.Healthy();
+    }, timeout: TimeSpan.FromSeconds(3));
+
     silo.AddAzureQueueStreams("ChatMessages", optionsBuilder =>
     {
         optionsBuilder.Configure(options =>
         {
-            if (queueStorageConnection!.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-            {
-                options.QueueServiceClient = new Azure.Storage.Queues.QueueServiceClient(
-                    new Uri(queueStorageConnection), new DefaultAzureCredential());
-            }
-            else
-            {
-                options.QueueServiceClient = new Azure.Storage.Queues.QueueServiceClient(queueStorageConnection);
-            }
+            options.QueueServiceClient = queueClient;
         });
     });
 });

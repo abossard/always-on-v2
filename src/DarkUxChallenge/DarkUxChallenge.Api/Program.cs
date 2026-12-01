@@ -14,6 +14,7 @@ builder.Services.AddAppConfiguration(builder.Configuration);
 var cosmosConnStr = builder.Configuration.GetConnectionString("cosmos");
 if (!string.IsNullOrEmpty(cosmosConnStr))
     builder.AddAzureCosmosClient("cosmos",
+        configureSettings: settings => settings.DisableHealthChecks = true,
         configureClientOptions: options => options.ConnectionMode = ConnectionMode.Gateway);
 
 // Storage — selected by config
