@@ -16,6 +16,8 @@ type stampInput = {
   @maxLength(257)
   originHostname: string
   platformModelId: string
+  storageAccountId: string
+  stampCosmosAccountId: string
 }
 
 // ─── Parameters ──────────────────────────────────────────────────────
@@ -47,14 +49,11 @@ param cosmosAccountId string
 @description('Root SLO target (percent healthy)')
 param healthObjective int = 99
 
-@description('Stamps: [{key, amwResourceId, originHostname, platformModelId}]')
+@description('Stamps: [{key, amwResourceId, originHostname, platformModelId, storageAccountId, stampCosmosAccountId}]')
 param stamps stampInput[]
 
 @description('Whether this app uses Azure Storage Queues')
 param usesQueues bool = false
-
-@description('Storage account resource ID (required if usesQueues)')
-param storageAccountId string = ''
 
 @description('Whether this app uses Azure AI Services')
 param usesAI bool = false
@@ -770,6 +769,86 @@ resource def_eventhubs_event_hub_replication_lag_duration 'Microsoft.CloudHealth
 }
 
 #disable-next-line BCP081
+resource def_orleans_cosmos_availability 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = if (usesOrleans) {
+  parent: hm
+  name: guid(name, 'def-orleans-cosmos-availability')
+  properties: {
+    signalKind: 'AzureResourceMetric'
+    displayName: 'Cosmos Availability'
+    refreshInterval: 'PT1M'
+    dataUnit: 'Percent'
+    evaluationRules: {
+      degradedRule: {
+        operator: 'LessThan'
+        threshold: json('100')
+      }
+      unhealthyRule: {
+        operator: 'LessThan'
+        threshold: json('95')
+      }
+    }
+    metricNamespace: 'microsoft.documentdb/databaseaccounts'
+    metricName: 'ServiceAvailability'
+    timeGrain: 'PT1H'
+    aggregationType: 'Average'
+  }
+}
+
+#disable-next-line BCP081
+resource def_orleans_cosmos_client_errors 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = if (usesOrleans) {
+  parent: hm
+  name: guid(name, 'def-orleans-cosmos-client-errors')
+  properties: {
+    signalKind: 'AzureResourceMetric'
+    displayName: 'Cosmos Client Errors'
+    refreshInterval: 'PT1M'
+    dataUnit: 'Count'
+    evaluationRules: {
+      degradedRule: {
+        operator: 'GreaterThan'
+        threshold: json('10')
+      }
+      unhealthyRule: {
+        operator: 'GreaterThan'
+        threshold: json('100')
+      }
+    }
+    metricNamespace: 'microsoft.documentdb/databaseaccounts'
+    metricName: 'TotalRequests'
+    timeGrain: 'PT1M'
+    aggregationType: 'Count'
+    dimensionFilter: 'Status eq \'ClientOtherError\''
+  }
+}
+
+#disable-next-line BCP081
+resource def_orleans_cosmos_throttled__429_ 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = if (usesOrleans) {
+  parent: hm
+  name: guid(name, 'def-orleans-cosmos-throttled--429-')
+  properties: {
+    signalKind: 'AzureResourceMetric'
+    displayName: 'Cosmos Throttled (429)'
+    refreshInterval: 'PT1M'
+    dataUnit: 'Count'
+    evaluationRules: {
+      degradedRule: {
+        operator: 'GreaterThan'
+        threshold: json('100')
+      }
+      unhealthyRule: {
+        operator: 'GreaterThan'
+        threshold: json('400')
+      }
+    }
+    metricNamespace: 'microsoft.documentdb/databaseaccounts'
+    metricName: 'TotalRequests'
+    timeGrain: 'PT5M'
+    aggregationType: 'Count'
+    dimensionFilter: 'StatusCode eq \'429\''
+  }
+}
+
+#disable-next-line BCP081
 resource def_orleans_orleans_grain_call_failures 'Microsoft.CloudHealth/healthmodels/signaldefinitions@2026-11-01' = if (usesOrleans) {
   parent: hm
   name: guid(name, 'def-orleans-orleans-grain-call-failures')
@@ -1405,13 +1484,13 @@ resource rel_latency 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-0
 // Generated from groups.ts (layer: app) — add new features there.
 
 #disable-next-line BCP081
-resource queuesEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = if (usesQueues) {
+resource queuesCategory 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = if (usesQueues) {
   parent: hm
-  name: guid(name, 'queues')
+  name: guid(name, 'queues-category')
   properties: {
     displayName: 'Queues'
     canvasPosition: {
-      x: json('167')
+      x: json('1167')
       y: json('${350 + 800 * length(stamps)}')
     }
     icon: {
@@ -1419,44 +1498,76 @@ resource queuesEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' =
     }
     impact: 'Standard'
     tags: {}
-    signalGroups: {
-      azureResource: {
-        authenticationSetting: auth.name
-        azureResourceId: storageAccountId
-        signals: [
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'queues-queue-availability')
-            signalDefinitionName: def_queues_queue_availability.name
-            refreshInterval: 'PT5M'
-          }
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'queues-queue-e2e-latency')
-            signalDefinitionName: def_queues_queue_e2e_latency.name
-            refreshInterval: 'PT5M'
-          }
-          {
-            signalKind: 'AzureResourceMetric'
-            name: guid(name, 'queues-queue-errors')
-            signalDefinitionName: def_queues_queue_errors.name
-            refreshInterval: 'PT5M'
-          }
-        ]
-      }
-    }
   }
 }
 
 #disable-next-line BCP081
-resource rel_queues 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = if (usesQueues) {
+resource queuesStampLeaf 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = [
+  for (stamp, i) in stamps: if (usesQueues) {
+    parent: hm
+    name: guid(name, stamp.key, 'queues-leaf')
+    properties: {
+      displayName: '${stamp.key} - Queues'
+      canvasPosition: {
+        x: json('1167')
+        y: json('${600 + 800 * length(stamps) + i * 300}')
+      }
+      icon: {
+        iconName: 'AzureStorageQueue'
+      }
+      impact: 'Standard'
+      tags: {}
+      signalGroups: {
+        azureResource: {
+          authenticationSetting: auth.name
+          azureResourceId: stamp.storageAccountId
+          signals: [
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'queues-queue-availability')
+              signalDefinitionName: def_queues_queue_availability.name
+              refreshInterval: 'PT5M'
+            }
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'queues-queue-e2e-latency')
+              signalDefinitionName: def_queues_queue_e2e_latency.name
+              refreshInterval: 'PT5M'
+            }
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'queues-queue-errors')
+              signalDefinitionName: def_queues_queue_errors.name
+              refreshInterval: 'PT5M'
+            }
+          ]
+        }
+      }
+    }
+  }
+]
+
+#disable-next-line BCP081
+resource rel_root_queues 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = if (usesQueues) {
   parent: hm
-  name: guid(name, root.name, queuesEntity.name)
+  name: guid(name, root.name, queuesCategory.name)
   properties: {
     parentEntityName: root.name
-    childEntityName: queuesEntity.name
+    childEntityName: queuesCategory.name
   }
 }
+
+#disable-next-line BCP081
+resource rel_queues_leaf 'Microsoft.CloudHealth/healthmodels/relationships@2026-11-01' = [
+  for (stamp, i) in stamps: if (usesQueues) {
+    parent: hm
+    name: guid(name, queuesCategory.name, queuesStampLeaf[i].name)
+    properties: {
+      parentEntityName: queuesCategory.name
+      childEntityName: queuesStampLeaf[i].name
+    }
+  }
+]
 
 #disable-next-line BCP081
 resource aiEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = if (usesAI) {
@@ -1465,7 +1576,7 @@ resource aiEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = if 
   properties: {
     displayName: 'AI Models'
     canvasPosition: {
-      x: json('500')
+      x: json('167')
       y: json('${350 + 800 * length(stamps)}')
     }
     icon: {
@@ -1525,7 +1636,7 @@ resource blobsEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01' = 
   properties: {
     displayName: 'Blob Storage'
     canvasPosition: {
-      x: json('833')
+      x: json('500')
       y: json('${350 + 800 * length(stamps)}')
     }
     icon: {
@@ -1579,7 +1690,7 @@ resource eventhubsEntity 'Microsoft.CloudHealth/healthmodels/entities@2026-11-01
   properties: {
     displayName: 'Event Hubs'
     canvasPosition: {
-      x: json('1167')
+      x: json('833')
       y: json('${350 + 800 * length(stamps)}')
     }
     icon: {
@@ -1673,6 +1784,30 @@ resource orleansStampLeaf 'Microsoft.CloudHealth/healthmodels/entities@2026-11-0
       impact: 'Standard'
       tags: {}
       signalGroups: {
+        azureResource: {
+          authenticationSetting: auth.name
+          azureResourceId: stamp.stampCosmosAccountId
+          signals: [
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'orleans-cosmos-availability')
+              signalDefinitionName: def_orleans_cosmos_availability.name
+              refreshInterval: 'PT1M'
+            }
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'orleans-cosmos-client-errors')
+              signalDefinitionName: def_orleans_cosmos_client_errors.name
+              refreshInterval: 'PT1M'
+            }
+            {
+              signalKind: 'AzureResourceMetric'
+              name: guid(name, stamp.key, 'orleans-cosmos-throttled--429-')
+              signalDefinitionName: def_orleans_cosmos_throttled__429_.name
+              refreshInterval: 'PT1M'
+            }
+          ]
+        }
         azureMonitorWorkspace: {
           authenticationSetting: auth.name
           azureMonitorWorkspaceResourceId: stamp.amwResourceId
